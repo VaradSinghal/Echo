@@ -1,11 +1,22 @@
 """
 Celery tasks for social media ingestion
 """
+import asyncio
 from celery import shared_task
 from app.services.social_ingestion import SocialIngestionService
 from app.services.prioritization import PrioritizationService
 from app.db.database import SessionLocal
 from app.models.social_feedback import SocialFeedback
+
+
+def run_async(coro):
+    """Helper to run async functions in sync context"""
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    return loop.run_until_complete(coro)
 
 
 @shared_task
@@ -14,11 +25,15 @@ def ingest_feedback_task(post_id: str, platform: str):
     db = SessionLocal()
     try:
         ingestion_service = SocialIngestionService()
-        feedback_list = ingestion_service.ingest_post_replies(post_id, platform, db)
+        feedback_list = run_async(
+            ingestion_service.ingest_post_replies(post_id, platform, db)
+        )
         
         # Prioritize
         prioritization_service = PrioritizationService()
-        high_priority = prioritization_service.prioritize_feedback(feedback_list, db)
+        high_priority = run_async(
+            prioritization_service.prioritize_feedback(feedback_list, db)
+        )
         
         return {
             "total_feedback": len(feedback_list),
@@ -36,12 +51,14 @@ def process_social_post_task(post_id: str, platform: str, repo_full_name: str, g
     db = SessionLocal()
     try:
         orchestration = OrchestrationService()
-        clusters = orchestration.process_social_post(
-            post_id=post_id,
-            platform=platform,
-            repo_full_name=repo_full_name,
-            github_token=github_token,
-            db=db
+        clusters = run_async(
+            orchestration.process_social_post(
+                post_id=post_id,
+                platform=platform,
+                repo_full_name=repo_full_name,
+                github_token=github_token,
+                db=db
+            )
         )
         
         return {

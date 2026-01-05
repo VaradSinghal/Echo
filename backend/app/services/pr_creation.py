@@ -130,40 +130,73 @@ class PRCreationService:
         body: str,
         github_token: str
     ) -> Dict:
-        """Create PR using GitHub CLI"""
-        # Set GitHub token for gh CLI
-        env = {"GITHUB_TOKEN": github_token}
+        """Create PR using GitHub API (fallback to CLI if needed)"""
+        import httpx
         
-        # Build gh command
-        command = [
-            "gh", "pr", "create",
-            "--repo", repo_full_name,
-            "--head", branch_name,
-            "--title", title,
-            "--body", body,
-            "--json", "number,url"
-        ]
-        
+        # Try GitHub API first (more reliable)
         try:
-            result = subprocess.run(
-                command,
-                capture_output=True,
-                text=True,
-                env=env,
-                timeout=30
-            )
-            
-            if result.returncode != 0:
-                raise Exception(f"gh CLI error: {result.stderr}")
-            
-            import json
-            pr_data = json.loads(result.stdout)
-            return pr_data
-        
-        except subprocess.TimeoutExpired:
-            raise Exception("PR creation timed out")
-        except Exception as e:
-            raise Exception(f"Failed to create PR: {str(e)}")
+            url = f"https://api.github.com/repos/{repo_full_name}/pulls"
+            async with httpx.AsyncClient() as client:
+                response = await client.post(
+                    url,
+                    json={
+                        "title": title,
+                        "body": body,
+                        "head": branch_name,
+                        "base": "main"  # Default to main, could be configurable
+                    },
+                    headers={
+                        "Authorization": f"token {github_token}",
+                        "Accept": "application/vnd.github.v3+json"
+                    },
+                    timeout=30.0
+                )
+                
+                if response.status_code == 201:
+                    pr_data = response.json()
+                    return {
+                        "number": pr_data["number"],
+                        "url": pr_data["html_url"]
+                    }
+                else:
+                    # If API fails, try CLI
+                    raise Exception(f"GitHub API error: {response.text}")
+        except Exception as api_error:
+            # Fallback to GitHub CLI
+            try:
+                env = {"GITHUB_TOKEN": github_token}
+                command = [
+                    "gh", "pr", "create",
+                    "--repo", repo_full_name,
+                    "--head", branch_name,
+                    "--title", title,
+                    "--body", body,
+                    "--json", "number,url"
+                ]
+                
+                result = subprocess.run(
+                    command,
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    timeout=30
+                )
+                
+                if result.returncode != 0:
+                    raise Exception(f"gh CLI error: {result.stderr}")
+                
+                import json
+                pr_data = json.loads(result.stdout)
+                if isinstance(pr_data, list) and len(pr_data) > 0:
+                    pr_data = pr_data[0]
+                return {
+                    "number": pr_data.get("number"),
+                    "url": pr_data.get("url")
+                }
+            except subprocess.TimeoutExpired:
+                raise Exception("PR creation timed out")
+            except Exception as cli_error:
+                raise Exception(f"Failed to create PR via API and CLI: {str(api_error)}, {str(cli_error)}")
 
     async def update_pr_status(
         self,

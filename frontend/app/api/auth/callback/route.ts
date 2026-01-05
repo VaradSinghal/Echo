@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080'
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1'
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
 
   try {
     // Exchange code for token via backend
-    const response = await fetch(`${API_BASE_URL}/api/v1/oauth/github/callback?code=${code}`, {
+    const response = await fetch(`${API_BASE_URL}/oauth/github/callback?code=${code}`, {
       method: 'GET',
       credentials: 'include',
     })

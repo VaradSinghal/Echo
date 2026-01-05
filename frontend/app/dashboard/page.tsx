@@ -5,7 +5,7 @@ import { Github, Twitter, Link as LinkIcon, CheckCircle, XCircle, Clock, Plus } 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080'
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1'
 
 export default function Dashboard() {
   const router = useRouter()
@@ -19,7 +19,7 @@ export default function Dashboard() {
 
   const checkAuth = async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/github/repositories`, {
+      const response = await fetch(`${API_BASE_URL}/github/repositories`, {
         credentials: 'include',
       })
       setIsAuthenticated(response.ok)

@@ -1,10 +1,21 @@
 """
 Celery tasks for code generation and verification
 """
+import asyncio
 from celery import shared_task
 from app.services.code_generation import CodeGenerationService
 from app.services.verification import VerificationService
 from app.db.database import SessionLocal
+
+
+def run_async(coro):
+    """Helper to run async functions in sync context"""
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    return loop.run_until_complete(coro)
 
 
 @shared_task
@@ -25,20 +36,24 @@ def generate_code_task(cluster_id: str, repo_full_name: str, github_token: str):
         
         # Analyze repo if needed
         repo_analysis_service = RepositoryAnalysisService()
-        repo_analysis = repo_analysis_service.analyze_repository(
-            repo_full_name=repo_full_name,
-            repo_url=f"https://github.com/{repo_full_name}",
-            github_token=github_token,
-            db=db
+        repo_analysis = run_async(
+            repo_analysis_service.analyze_repository(
+                repo_full_name=repo_full_name,
+                repo_url=f"https://github.com/{repo_full_name}",
+                github_token=github_token,
+                db=db
+            )
         )
         
         # Generate code
         code_service = CodeGenerationService()
-        result = code_service.generate_test_first_implementation(
-            cluster=cluster,
-            repo_analysis=repo_analysis,
-            issue_description=cluster.issue_description or "",
-            db=db
+        result = run_async(
+            code_service.generate_test_first_implementation(
+                cluster=cluster,
+                repo_analysis=repo_analysis,
+                issue_description=cluster.issue_description or "",
+                db=db
+            )
         )
         
         return {
@@ -72,10 +87,12 @@ def verify_code_task(pr_id: str):
             return {"error": "Repository analysis not found"}
         
         verification_service = VerificationService()
-        result = verification_service.verify_implementation(
-            repo_path=Path(settings.SANDBOX_BASE_PATH) / pr.repo_full_name.replace("/", "_"),
-            repo_analysis=repo_analysis,
-            pr=pr
+        result = run_async(
+            verification_service.verify_implementation(
+                repo_path=Path(settings.SANDBOX_BASE_PATH) / pr.repo_full_name.replace("/", "_"),
+                repo_analysis=repo_analysis,
+                pr=pr
+            )
         )
         
         # Update PR

@@ -1,7 +1,5 @@
-from fastapi import APIRouter, HTTPException, Response, Depends
+from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import RedirectResponse
-from sqlalchemy.orm import Session
-from app.db.database import get_db
 from app.core.config import settings
 import httpx
 import secrets
@@ -34,8 +32,7 @@ async def github_authorize():
 async def github_callback(
     code: str,
     state: str,
-    response: Response,
-    db: Session = Depends(get_db)
+    response: Response
 ):
     """Handle GitHub OAuth callback"""
     # Verify state

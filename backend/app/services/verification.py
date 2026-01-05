@@ -222,6 +222,15 @@ class VerificationService:
         repo_analysis: RepositoryAnalysis
     ) -> Dict:
         """Run command in Docker container"""
+        try:
+            # Check if Docker is available
+            self.docker_client.ping()
+        except Exception as e:
+            return {
+                "exit_code": 1,
+                "output": f"Docker not available: {str(e)}. Please ensure Docker Desktop is running."
+            }
+        
         # Determine base image
         base_image = self._get_docker_image(repo_analysis)
         
@@ -231,13 +240,14 @@ class VerificationService:
         dockerfile_path.write_text(dockerfile_content)
         
         # Build image
-        image_tag = f"echo-{repo_analysis.repo_full_name.replace('/', '-')}"
+        image_tag = f"echo-{repo_analysis.repo_full_name.replace('/', '-').replace(':', '-')}"
         try:
             self.docker_client.images.build(
                 path=str(repo_path),
                 dockerfile=str(dockerfile_path),
                 tag=image_tag,
-                rm=True
+                rm=True,
+                timeout=self.timeout
             )
         except Exception as e:
             return {
@@ -254,7 +264,8 @@ class VerificationService:
                 remove=True,
                 stdout=True,
                 stderr=True,
-                timeout=self.timeout
+                timeout=self.timeout,
+                mem_limit="2g"  # Limit memory usage
             )
             
             # Get output
@@ -268,9 +279,23 @@ class VerificationService:
                 "output": output
             }
         except docker.errors.ContainerError as e:
+            output = ""
+            if hasattr(e, 'stderr') and e.stderr:
+                if isinstance(e.stderr, bytes):
+                    output = e.stderr.decode("utf-8")
+                else:
+                    output = str(e.stderr)
+            elif hasattr(e, 'stdout') and e.stdout:
+                if isinstance(e.stdout, bytes):
+                    output = e.stdout.decode("utf-8")
+                else:
+                    output = str(e.stdout)
+            else:
+                output = str(e)
+            
             return {
-                "exit_code": e.exit_status,
-                "output": e.stderr.decode("utf-8") if e.stderr else str(e)
+                "exit_code": e.exit_status if hasattr(e, 'exit_status') else 1,
+                "output": output
             }
         except Exception as e:
             return {

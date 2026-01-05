@@ -5,7 +5,7 @@ import { Github, Check, Loader2, ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080'
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1'
 
 interface Repository {
   id: number
@@ -32,7 +32,7 @@ export default function SelectRepository() {
   const fetchRepositories = async () => {
     try {
       setIsLoading(true)
-      const response = await fetch(`${API_BASE_URL}/api/v1/github/repositories`, {
+      const response = await fetch(`${API_BASE_URL}/github/repositories`, {
         credentials: 'include',
       })
 
@@ -59,7 +59,7 @@ export default function SelectRepository() {
 
     try {
       setIsSaving(true)
-      const response = await fetch(`${API_BASE_URL}/api/v1/repositories`, {
+      const response = await fetch(`${API_BASE_URL}/repositories`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

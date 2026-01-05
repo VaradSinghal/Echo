@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Github, Twitter, Zap, Shield, CheckCircle, ArrowRight } from 'lucide-react'
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080'
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1'
 
 export default function Home() {
   const [isLoading, setIsLoading] = useState(false)
@@ -12,7 +12,7 @@ export default function Home() {
     setIsLoading(true)
     try {
       // Redirect to backend GitHub OAuth endpoint
-      window.location.href = `${API_BASE_URL}/api/v1/oauth/github/authorize`
+      window.location.href = `${API_BASE_URL}/oauth/github/authorize`
     } catch (error) {
       console.error('Auth error:', error)
       setIsLoading(false)

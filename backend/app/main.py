@@ -2,20 +2,27 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from contextlib import asynccontextmanager
-import os
+from pathlib import Path
 from dotenv import load_dotenv
 
 from app.core.config import settings
 from app.api.v1 import router as api_router
 from app.db.database import init_db
 
-load_dotenv()
+# Load .env from backend directory
+backend_dir = Path(__file__).parent.parent
+env_path = backend_dir / ".env"
+load_dotenv(dotenv_path=env_path)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
-    await init_db()
+    try:
+        await init_db()
+    except Exception as e:
+        print(f"⚠ Database initialization failed: {e}")
+        print("  Continuing without database connection...")
     yield
     # Shutdown
     pass
