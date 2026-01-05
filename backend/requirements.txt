@@ -1,0 +1,58 @@
+# FastAPI and web framework
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+python-multipart==0.0.6
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+python-dotenv==1.0.0
+
+# Database
+sqlalchemy==2.0.25
+psycopg2-binary==2.9.9
+pgvector==0.2.4
+alembic==1.13.1
+
+# Async workers
+celery==5.3.6
+redis==5.0.1
+
+# HTTP clients
+httpx==0.26.0
+aiohttp==3.9.1
+
+# GitHub integration
+PyGithub==2.1.1
+ghapi==1.0.4
+
+# X/Twitter API
+tweepy==4.14.0
+
+# AI/Grok integration (using OpenAI-compatible interface)
+openai==1.12.0  # For Grok API compatibility
+
+# Image processing
+Pillow==10.2.0
+requests==2.31.0
+
+# Git operations
+GitPython==3.1.40
+pygit2==1.14.1
+
+# Docker for sandbox
+docker==7.0.0
+
+# Utilities
+pydantic==2.5.3
+pydantic-settings==2.1.0
+python-dateutil==2.8.2
+pyyaml==6.0.1
+scikit-learn==1.4.0  # For DBSCAN clustering
+numpy==1.26.3  # For clustering
+
+# Testing
+pytest==7.4.4
+pytest-asyncio==0.23.3
+pytest-cov==4.1.0
+httpx==0.26.0
+
+

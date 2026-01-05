@@ -1,0 +1,60 @@
+from pydantic_settings import BaseSettings
+from typing import List
+
+
+class Settings(BaseSettings):
+    # Application
+    SECRET_KEY: str
+    ENVIRONMENT: str = "development"
+    CORS_ORIGINS: List[str] = ["http://localhost:3000"]
+    ALLOWED_HOSTS: List[str] = ["*"]
+    
+    # Database
+    DATABASE_URL: str
+    SUPABASE_URL: str = ""
+    SUPABASE_KEY: str = ""
+    
+    # Redis
+    REDIS_URL: str = "redis://localhost:6379/0"
+    
+    # GitHub
+    GITHUB_CLIENT_ID: str
+    GITHUB_CLIENT_SECRET: str
+    GITHUB_REDIRECT_URI: str = "http://localhost:8080/api/v1/oauth/github/callback"
+    GITHUB_WEBHOOK_SECRET: str = ""
+    FRONTEND_URL: str = "http://localhost:3000"
+    
+    # X/Twitter
+    TWITTER_API_KEY: str = ""
+    TWITTER_API_SECRET: str = ""
+    TWITTER_BEARER_TOKEN: str = ""
+    TWITTER_ACCESS_TOKEN: str = ""
+    TWITTER_ACCESS_TOKEN_SECRET: str = ""
+    
+    # Grok AI
+    GROK_API_KEY: str
+    GROK_BASE_URL: str = "https://api.x.ai/v1"
+    
+    # Sandbox
+    SANDBOX_BASE_PATH: str = "/tmp/echo-sandbox"
+    SANDBOX_MAX_RETRIES: int = 3
+    SANDBOX_TIMEOUT_SECONDS: int = 300
+    
+    # Clustering
+    CLUSTERING_SIMILARITY_THRESHOLD: float = 0.75
+    CLUSTERING_MIN_CLUSTER_SIZE: int = 1
+    
+    # Prioritization
+    PRIORITIZATION_MIN_SCORE: int = 10
+    PRIORITIZATION_REPLY_WEIGHT: int = 10
+    PRIORITIZATION_LIKE_WEIGHT: int = 2
+    PRIORITIZATION_REPOST_WEIGHT: int = 5
+    
+    class Config:
+        env_file = ".env"
+        case_sensitive = True
+
+
+settings = Settings()
+
+
