@@ -1,12 +1,16 @@
 import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
+import { Space_Grotesk } from 'next/font/google'
 import './globals.css'
 
-const inter = Inter({ subsets: ['latin'] })
+const spaceGrotesk = Space_Grotesk({ 
+  subsets: ['latin'],
+  variable: '--font-display',
+  weight: ['300', '400', '500', '600', '700']
+})
 
 export const metadata: Metadata = {
-  title: 'Echo - Community Feedback to GitHub PR',
-  description: 'AI-powered system that converts social media feedback into GitHub Issues and PRs',
+  title: 'Echo - Community Feedback for Code Pipelines',
+  description: 'Echo connects your CI/CD workflows with community insights. Gather instant feedback, track sentiment, and ship better code together.',
 }
 
 export default function RootLayout({
@@ -15,8 +19,14 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en">
-      <body className={inter.className}>{children}</body>
+    <html lang="en" className="dark">
+      <head>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+          rel="stylesheet"
+        />
+      </head>
+      <body className={`${spaceGrotesk.variable} font-display`}>{children}</body>
     </html>
   )
 }
