@@ -19,6 +19,8 @@ celery_app.conf.update(
     task_track_started=True,
     task_time_limit=300,  # 5 minutes
     task_soft_time_limit=240,  # 4 minutes
+    worker_prefetch_multiplier=1,  # Reduce prefetching
+    worker_max_tasks_per_child=50,  # Restart workers after 50 tasks
 )
 
 # Import tasks

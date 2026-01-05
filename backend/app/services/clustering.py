@@ -4,8 +4,6 @@ Clusters similar feedback using embeddings and DBSCAN
 """
 from typing import List, Dict
 from sqlalchemy.orm import Session
-from sklearn.cluster import DBSCAN
-from sklearn.metrics.pairwise import cosine_similarity
 import numpy as np
 from app.models.social_feedback import SocialFeedback
 from app.models.feedback_cluster import FeedbackCluster
@@ -13,6 +11,13 @@ from app.models.enums import FeedbackStatus, ClusterStatus
 from app.services.embedding import EmbeddingService
 from app.core.config import settings
 from datetime import datetime
+
+# Lazy import sklearn to avoid loading it in all worker processes at startup
+def _import_sklearn():
+    """Lazy import sklearn modules"""
+    from sklearn.cluster import DBSCAN
+    from sklearn.metrics.pairwise import cosine_similarity
+    return DBSCAN, cosine_similarity
 
 
 class ClusteringService:
@@ -67,6 +72,9 @@ class ClusteringService:
         """
         if not embeddings:
             return {}
+        
+        # Lazy import sklearn
+        DBSCAN, cosine_similarity = _import_sklearn()
         
         # Prepare embedding matrix
         feedback_ids = list(embeddings.keys())
@@ -217,6 +225,9 @@ class ClusteringService:
         
         # Calculate centroid
         centroid = np.mean(existing_embeddings, axis=0)
+        
+        # Lazy import sklearn
+        _, cosine_similarity = _import_sklearn()
         
         # Calculate similarity
         similarity = cosine_similarity(

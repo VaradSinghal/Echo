@@ -2,7 +2,7 @@
 Orchestration Service
 Coordinates the entire pipeline from social feedback to PR creation
 """
-from typing import List, Optional
+from typing import List, Optional, Dict
 from sqlalchemy.orm import Session
 from app.models.social_feedback import SocialFeedback
 from app.models.feedback_cluster import FeedbackCluster
