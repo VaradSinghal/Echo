@@ -7,7 +7,6 @@ Base = declarative_base()
 engine = None
 SessionLocal = None
 
-# Only create engine if DATABASE_URL is provided and not empty
 if settings.DATABASE_URL and settings.DATABASE_URL.strip():
     try:
         engine = create_engine(
@@ -49,12 +48,17 @@ async def init_db():
         Base.metadata.create_all(bind=engine)
         print("✓ Database initialized successfully")
     except Exception as e:
+        error_msg = str(e).lower()
         print(f"⚠ Warning: Could not initialize database: {e}")
         print("  The application will start, but database features will not work.")
         print("  To fix:")
-        print("    1. Verify your Supabase connection string in .env")
-        print("    2. Check that your Supabase project is active")
-        print("    3. Ensure DATABASE_URL is correctly formatted")
+        print("    1. Go to Supabase Dashboard > Settings > Database")
+        print("    2. Copy the 'Connection string' (use 'Connection pooling' or 'Direct connection')")
+        print("    3. Update DATABASE_URL in backend/.env with the exact connection string")
+        print("    4. Make sure your Supabase project is active (not paused)")
+        if "could not translate host name" in error_msg or "name or service not known" in error_msg:
+            print("    5. DNS resolution failed - your project might be paused or connection string is incorrect")
+            print("    6. Try using the connection pooler URL format from Supabase dashboard")
 
 
 def get_db():

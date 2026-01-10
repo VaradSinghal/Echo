@@ -1,26 +1,20 @@
 """
-Orchestration Service
-Coordinates the entire pipeline from social feedback to PR creation
+Simplified Orchestration Service
+Core pipeline: Twitter → Prioritize by likes → Create PR → Close Issue → DM users
 """
 from typing import List, Optional, Dict
 from sqlalchemy.orm import Session
 from app.models.social_feedback import SocialFeedback
-from app.models.feedback_cluster import FeedbackCluster
 from app.models.github_issue import GitHubIssue
 from app.models.pull_request import PullRequest
-from app.models.repository_analysis import RepositoryAnalysis
-from app.models.enums import FeedbackStatus, ClusterStatus, IssueStatus, PRStatus
+from app.models.enums import FeedbackStatus, IssueStatus, PRStatus
 from app.services.social_ingestion import SocialIngestionService
 from app.services.prioritization import PrioritizationService
-from app.services.clustering import ClusteringService
+from app.services.embedding import EmbeddingService
 from app.services.issue_synthesis import IssueSynthesisService
-from app.services.repository_analysis import RepositoryAnalysisService
-from app.services.code_generation import CodeGenerationService
-from app.services.verification import VerificationService
-from app.services.pr_creation import PRCreationService
 from app.services.github_integration import GitHubIntegrationService
+from app.services.community_notification import CommunityNotificationService
 from app.core.config import settings
-from pathlib import Path
 from datetime import datetime
 
 
@@ -28,221 +22,186 @@ class OrchestrationService:
     def __init__(self):
         self.social_ingestion = SocialIngestionService()
         self.prioritization = PrioritizationService()
-        self.clustering = ClusteringService()
+        self.embedding = EmbeddingService()
         self.issue_synthesis = IssueSynthesisService()
-        self.repo_analysis = RepositoryAnalysisService()
-        self.code_generation = CodeGenerationService()
-        self.verification = VerificationService()
-        self.pr_creation = PRCreationService()
         self.github = GitHubIntegrationService()
+        self.notification = CommunityNotificationService()
 
-    async def process_social_post(
+    async def process_twitter_post(
         self,
         post_id: str,
-        platform: str,
         repo_full_name: str,
         github_token: str,
         db: Session
-    ) -> List[FeedbackCluster]:
+    ) -> Dict:
         """
-        Main pipeline: Process social post from ingestion to issue synthesis
+        Main pipeline: Process Twitter post from ingestion to PR creation
         
         Args:
-            post_id: Social media post ID
-            platform: "twitter" or "linkedin"
-            repo_full_name: Repository to create issues in
+            post_id: Twitter post ID
+            repo_full_name: Repository to create issues/PRs in
             github_token: GitHub access token
             db: Database session
         
         Returns:
-            List of created FeedbackCluster objects
+            Dictionary with processing results
         """
-        # Step 1: Ingest social feedback
+        # Step 1: Ingest Twitter comments/replies
         feedback_list = await self.social_ingestion.ingest_post_replies(
-            post_id, platform, db
+            post_id, "twitter", db
         )
         
         if not feedback_list:
-            return []
+            return {"status": "no_feedback", "message": "No replies found"}
         
-        # Step 2: Prioritize feedback
+        # Step 2: Generate embeddings and store vectors for all feedback
+        for feedback in feedback_list:
+            if feedback.text:
+                try:
+                    embedding = await self.embedding.generate_text_embedding(feedback.text)
+                    feedback.embedding = embedding
+                    db.commit()
+                except Exception as e:
+                    print(f"Warning: Failed to generate embedding for feedback {feedback.id}: {e}")
+        
+        # Step 3: Prioritize feedback by likes (most liked first)
         high_priority_feedback = await self.prioritization.prioritize_feedback(
             feedback_list, db
         )
         
+        # Sort by likes (descending)
+        high_priority_feedback.sort(key=lambda x: x.likes, reverse=True)
+        
         if not high_priority_feedback:
-            return []
+            return {"status": "no_high_priority", "message": "No high-priority feedback found"}
         
-        # Step 3: Cluster similar feedback
-        clusters = await self.clustering.create_clusters(high_priority_feedback, db)
+        # Step 4: Create GitHub issue from top feedback
+        top_feedback = high_priority_feedback[0]  # Most liked
         
-        if not clusters:
-            return []
+        # Synthesize issue from feedback
+        issue_title, issue_body = await self.issue_synthesis.synthesize_issue_from_feedback(
+            top_feedback, high_priority_feedback[:5]  # Use top 5 for context
+        )
         
-        # Step 4: Synthesize issues
-        await self.issue_synthesis.batch_synthesize_issues(clusters, db)
-        
-        return clusters
-
-    async def create_github_issue(
-        self,
-        cluster: FeedbackCluster,
-        repo_full_name: str,
-        github_token: str,
-        db: Session
-    ) -> GitHubIssue:
-        """
-        Create GitHub issue from cluster (requires developer approval)
-        
-        Args:
-            cluster: FeedbackCluster object
-            repo_full_name: Repository to create issue in
-            github_token: GitHub access token
-            db: Database session
-        
-        Returns:
-            Created GitHubIssue object
-        """
-        # Check if already created
-        if cluster.github_issue_number:
-            return db.query(GitHubIssue).filter(
-                GitHubIssue.cluster_id == cluster.id
-            ).first()
-        
-        # Create issue via GitHub API
+        # Create GitHub issue
         issue_data = await self.github.create_issue(
             repo_full_name=repo_full_name,
-            title=cluster.issue_title,
-            body=self._build_issue_body(cluster),
+            title=issue_title,
+            body=issue_body,
             github_token=github_token
         )
         
-        # Save issue
+        # Save issue to database
         issue = GitHubIssue(
-            cluster_id=cluster.id,
             repo_full_name=repo_full_name,
             issue_number=issue_data["number"],
             issue_url=issue_data["url"],
-            title=cluster.issue_title,
-            body=cluster.issue_description,
-            social_feedback_ids=cluster.feedback_ids,
+            title=issue_title,
+            body=issue_body,
+            social_feedback_ids=[f.id for f in high_priority_feedback[:5]],
             status=IssueStatus.CREATED
         )
-        
         db.add(issue)
-        
-        # Update cluster
-        cluster.github_issue_number = issue_data["number"]
-        cluster.github_issue_url = issue_data["url"]
-        cluster.status = ClusterStatus.ISSUE_CREATED
-        
         db.commit()
         db.refresh(issue)
         
-        return issue
+        return {
+            "status": "issue_created",
+            "issue_number": issue.issue_number,
+            "issue_url": issue.issue_url,
+            "feedback_count": len(high_priority_feedback)
+        }
 
-    async def generate_and_create_pr(
+    async def create_pr_and_close_issue(
         self,
-        cluster: FeedbackCluster,
         issue: GitHubIssue,
         repo_full_name: str,
         github_token: str,
+        pr_title: str,
+        pr_body: str,
+        branch_name: str,
         db: Session
-    ) -> PullRequest:
+    ) -> Dict:
         """
-        Generate code and create PR (requires developer approval)
+        Create PR and close the associated issue
         
         Args:
-            cluster: FeedbackCluster object
             issue: GitHubIssue object
             repo_full_name: Repository name
             github_token: GitHub access token
+            pr_title: PR title
+            pr_body: PR body/description
+            branch_name: Branch name for PR
             db: Database session
         
         Returns:
-            Created PullRequest object
+            Dictionary with PR and issue status
         """
-        # Step 1: Analyze repository (if not already done)
-        repo_analysis = await self.repo_analysis.analyze_repository(
+        # Create PR using GitHub API
+        pr_data = await self.github.create_pull_request(
             repo_full_name=repo_full_name,
-            repo_url=f"https://github.com/{repo_full_name}",
-            github_token=github_token,
-            db=db
+            title=pr_title,
+            body=pr_body,
+            head=branch_name,
+            base="main",
+            github_token=github_token
         )
         
-        # Step 2: Generate test-first code
-        code_result = await self.code_generation.generate_test_first_implementation(
-            cluster=cluster,
-            repo_analysis=repo_analysis,
-            issue_description=issue.body,
-            db=db
-        )
-        
-        # Step 3: Verify implementation
-        verification_result = await self.verification.verify_implementation(
-            repo_path=Path(settings.SANDBOX_BASE_PATH) / repo_full_name.replace("/", "_"),
-            repo_analysis=repo_analysis,
-            pr=None  # Will create PR object
-        )
-        
-        # Step 4: Create PR object
+        # Save PR to database
         pr = PullRequest(
-            cluster_id=cluster.id,
             issue_id=issue.id,
             repo_full_name=repo_full_name,
-            title=f"Fix: {cluster.issue_title}",
-            description=code_result["implementation_plan"],
-            implementation_plan=code_result["implementation_plan"],
-            modified_files=code_result["implementation_files"],
-            test_files=code_result["test_files"],
-            verification_result=verification_result,
-            tests_passing=verification_result["tests_passed"],
-            build_passing=verification_result["build_passed"],
-            lint_passing=verification_result["lint_passed"],
-            confidence_score=self._calculate_confidence(verification_result),
-            status=PRStatus.CODE_GENERATING
+            title=pr_title,
+            description=pr_body,
+            pr_number=pr_data["number"],
+            pr_url=pr_data["url"],
+            branch_name=branch_name,
+            status=PRStatus.PR_CREATED
+        )
+        db.add(pr)
+        
+        # Close the issue
+        await self.github.close_issue(
+            repo_full_name=repo_full_name,
+            issue_number=issue.issue_number,
+            github_token=github_token
         )
         
-        db.add(pr)
+        issue.status = IssueStatus.CLOSED
+        issue.closed_at = datetime.utcnow()
+        
         db.commit()
         db.refresh(pr)
         
-        # Step 5: Create PR on GitHub
-        pr_data = await self.pr_creation.create_pull_request(
+        # Step 5: DM users that their feedback was implemented
+        feedback_list = db.query(SocialFeedback).filter(
+            SocialFeedback.id.in_(issue.social_feedback_ids)
+        ).all()
+        
+        notification_result = await self.notification.notify_feedback_implemented(
             pr=pr,
-            cluster=cluster,
-            repo_analysis=repo_analysis,
-            github_token=github_token,
-            db=db
+            issue=issue,
+            feedback_list=feedback_list
         )
         
-        return pr
+        return {
+            "status": "success",
+            "pr_number": pr.pr_number,
+            "pr_url": pr.pr_url,
+            "issue_closed": True,
+            "notifications_sent": notification_result["notifications_sent"]
+        }
 
-    def _build_issue_body(self, cluster: FeedbackCluster) -> str:
-        """Build GitHub issue body from cluster"""
-        body = f"{cluster.issue_description}\n\n"
-        body += f"## Expected Behavior\n\n{cluster.expected_behavior}\n\n"
-        body += f"## Actual Behavior\n\n{cluster.actual_behavior}\n\n"
+    def _build_issue_body(self, feedback: SocialFeedback, related_feedback: List[SocialFeedback]) -> str:
+        """Build GitHub issue body from feedback"""
+        body = f"## Feedback\n\n{feedback.text}\n\n"
+        body += f"**Author:** @{feedback.author_username}\n"
+        body += f"**Likes:** {feedback.likes} | **Replies:** {feedback.replies} | **Reposts:** {feedback.reposts}\n\n"
         
-        if cluster.representative_quotes:
-            body += "## User Feedback\n\n"
-            for quote in cluster.representative_quotes:
-                body += f"> {quote}\n\n"
+        if related_feedback:
+            body += "## Related Feedback\n\n"
+            for related in related_feedback[:3]:
+                body += f"- {related.text[:200]}... (by @{related.author_username}, {related.likes} likes)\n\n"
         
-        body += f"\n---\n*Generated by Echo from {len(cluster.feedback_ids)} user feedback items*"
+        body += f"\n---\n*Generated by Echo from Twitter feedback*"
         return body
-
-    def _calculate_confidence(self, verification_result: Dict) -> float:
-        """Calculate confidence score based on verification results"""
-        score = 0.0
-        
-        if verification_result.get("tests_passed"):
-            score += 40.0
-        if verification_result.get("build_passed"):
-            score += 30.0
-        if verification_result.get("lint_passed"):
-            score += 20.0
-        if verification_result.get("type_check_passed"):
-            score += 10.0
-        
-        return score

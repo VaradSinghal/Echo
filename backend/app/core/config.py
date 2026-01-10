@@ -27,15 +27,37 @@ class Settings(BaseSettings):
         return v
     
     # Database - Supabase
-    DATABASE_URL: str = ""
+    DATABASE_URL: str = ""  # Can be provided directly in .env or auto-constructed from SUPABASE_URL
     SUPABASE_URL: str = ""
     SUPABASE_KEY: str = ""
-    SUPABASE_DB_PASSWORD: str = ""  # Database password from Supabase dashboard
+    SUPABASE_DB_PASSWORD: str = ""  # Database password from Supabase dashboard (plain text, will be URL-encoded)
     
     @model_validator(mode="after")
     def build_database_url(self):
         """Auto-construct DATABASE_URL from Supabase if not provided"""
-        if not self.DATABASE_URL and self.SUPABASE_URL and self.SUPABASE_DB_PASSWORD:
+        # If DATABASE_URL is already provided (from .env), use it as-is
+        if self.DATABASE_URL:
+            # Mask password for security when printing
+            masked_url = self.DATABASE_URL
+            if "@" in masked_url and "://" in masked_url:
+                try:
+                    parts = masked_url.split("://")
+                    if len(parts) == 2:
+                        scheme = parts[0]
+                        rest = parts[1]
+                        if "@" in rest:
+                            user_pass, host = rest.split("@", 1)
+                            if ":" in user_pass:
+                                user, _ = user_pass.split(":", 1)
+                                masked_url = f"{scheme}://{user}:***@{host}"
+                except:
+                    pass
+            print(f"✓ Using DATABASE_URL from configuration")
+            print(f"  Connection: {masked_url}")
+            return self
+        
+        # Otherwise, try to construct from SUPABASE_URL and SUPABASE_DB_PASSWORD
+        if self.SUPABASE_URL and self.SUPABASE_DB_PASSWORD:
             # Extract project ref from SUPABASE_URL (e.g., https://kwmijwoytsijbfylojsf.supabase.co)
             project_ref = self.SUPABASE_URL.replace("https://", "").replace(".supabase.co", "").replace("http://", "").strip()
             
@@ -43,32 +65,19 @@ class Settings(BaseSettings):
                 print("⚠ Warning: Could not extract project reference from SUPABASE_URL")
                 return self
             
-            # URL encode the password to handle special characters
+            # URL encode the password to handle special characters like @, #, etc.
             encoded_password = quote_plus(self.SUPABASE_DB_PASSWORD)
             
             # Use direct connection (port 5432) - standard Supabase format
             # Format: postgresql://postgres:[PASSWORD]@db.[PROJECT_REF].supabase.co:5432/postgres
-            # For connection pooling, get the exact URL from Supabase Dashboard > Settings > Database
             self.DATABASE_URL = f"postgresql://postgres:{encoded_password}@db.{project_ref}.supabase.co:5432/postgres"
             
             print(f"✓ Auto-constructed DATABASE_URL from Supabase credentials")
             print(f"  Project: {project_ref}")
             print(f"  Connection: db.{project_ref}.supabase.co:5432")
-        
-        elif self.DATABASE_URL and "@" in self.DATABASE_URL:
-            # If DATABASE_URL is provided but password might not be encoded, try to fix it
-            if "://postgres:" in self.DATABASE_URL or "://postgres." in self.DATABASE_URL:
-                # Check if password needs encoding
-                if "://postgres:" in self.DATABASE_URL:
-                    parts = self.DATABASE_URL.split("://postgres:")
-                    if len(parts) == 2:
-                        rest = parts[1]
-                        if "@" in rest:
-                            password_part, host_part = rest.split("@", 1)
-                            # Only encode if it looks like it needs encoding
-                            if "%" not in password_part and any(c in password_part for c in ["@", "#", "$", "%", "&", "+", "="]):
-                                encoded_password = quote_plus(password_part)
-                                self.DATABASE_URL = f"postgresql://postgres:{encoded_password}@{host_part}"
+        else:
+            print("⚠ Warning: DATABASE_URL not provided and SUPABASE_URL/SUPABASE_DB_PASSWORD not available")
+            print("  Database features will not work until DATABASE_URL is configured")
         
         return self
     

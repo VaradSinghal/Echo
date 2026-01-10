@@ -4,9 +4,7 @@ from pydantic import BaseModel
 from typing import Optional
 from app.db.database import get_db
 from app.services.orchestration import OrchestrationService
-from app.models.feedback_cluster import FeedbackCluster
 from app.models.github_issue import GitHubIssue
-from app.models.pull_request import PullRequest
 
 router = APIRouter()
 
@@ -18,26 +16,24 @@ def get_github_token(github_token: Optional[str] = Cookie(None)) -> str:
     return github_token
 
 
-class GeneratePRRequest(BaseModel):
-    cluster_id: str
+class CreatePRRequest(BaseModel):
     issue_id: str
     repo_full_name: str
+    pr_title: str
+    pr_body: str
+    branch_name: str
 
 
-@router.post("/generate")
-async def generate_pr(
-    request: GeneratePRRequest,
+@router.post("/create")
+async def create_pr_and_close_issue(
+    request: CreatePRRequest,
     token: str = Depends(get_github_token),
     db: Session = Depends(get_db)
 ):
-    """Generate code and create PR (requires approval)"""
-    cluster = db.query(FeedbackCluster).filter(
-        FeedbackCluster.id == request.cluster_id
-    ).first()
-    
-    if not cluster:
-        raise HTTPException(status_code=404, detail="Cluster not found")
-    
+    """
+    Create PR and close the associated issue
+    Also DMs users that their feedback was implemented
+    """
     issue = db.query(GitHubIssue).filter(
         GitHubIssue.id == request.issue_id
     ).first()
@@ -46,66 +42,41 @@ async def generate_pr(
         raise HTTPException(status_code=404, detail="Issue not found")
     
     orchestration = OrchestrationService()
-    pr = await orchestration.generate_and_create_pr(
-        cluster=cluster,
+    result = await orchestration.create_pr_and_close_issue(
         issue=issue,
         repo_full_name=request.repo_full_name,
         github_token=token,
+        pr_title=request.pr_title,
+        pr_body=request.pr_body,
+        branch_name=request.branch_name,
         db=db
     )
     
-    return {
-        "pr_id": pr.id,
-        "pr_number": pr.pr_number,
-        "pr_url": pr.pr_url,
-        "branch_name": pr.branch_name,
-        "status": pr.status.value,
-        "confidence_score": pr.confidence_score
-    }
+    return result
 
 
-@router.get("/pending")
-async def list_pending_prs(
+@router.get("/issues")
+async def list_issues(
     token: str = Depends(get_github_token),
     db: Session = Depends(get_db)
 ):
-    """List PRs awaiting approval"""
-    prs = db.query(PullRequest).filter(
-        PullRequest.status.in_(["draft", "awaiting_approval", "code_generating"])
-    ).all()
+    """List all GitHub issues"""
+    issues = db.query(GitHubIssue).order_by(
+        GitHubIssue.created_at.desc()
+    ).limit(100).all()
     
     return {
-        "pull_requests": [
+        "issues": [
             {
-                "id": pr.id,
-                "title": pr.title,
-                "repo_full_name": pr.repo_full_name,
-                "status": pr.status.value,
-                "confidence_score": pr.confidence_score,
-                "tests_passing": pr.tests_passing,
-                "build_passing": pr.build_passing,
-                "lint_passing": pr.lint_passing
+                "id": issue.id,
+                "issue_number": issue.issue_number,
+                "issue_url": issue.issue_url,
+                "title": issue.title,
+                "status": issue.status.value,
+                "repo_full_name": issue.repo_full_name,
+                "created_at": issue.created_at.isoformat() if issue.created_at else None,
+                "closed_at": issue.closed_at.isoformat() if issue.closed_at else None
             }
-            for pr in prs
+            for issue in issues
         ]
     }
-
-
-@router.post("/{pr_id}/approve")
-async def approve_pr(
-    pr_id: str,
-    token: str = Depends(get_github_token),
-    db: Session = Depends(get_db)
-):
-    """Approve PR creation"""
-    pr = db.query(PullRequest).filter(PullRequest.id == pr_id).first()
-    
-    if not pr:
-        raise HTTPException(status_code=404, detail="PR not found")
-    
-    pr.developer_approved = True
-    pr.status = "approved"
-    db.commit()
-    
-    return {"status": "approved", "pr_id": pr_id}
-

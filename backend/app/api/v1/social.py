@@ -18,30 +18,29 @@ def get_github_token(github_token: Optional[str] = Cookie(None)) -> str:
 
 class MonitorPostRequest(BaseModel):
     post_id: str
-    platform: str  # "twitter" or "linkedin"
     repo_full_name: str
 
 
 @router.post("/monitor")
-async def monitor_post(
+async def monitor_twitter_post(
     request: MonitorPostRequest,
     token: str = Depends(get_github_token),
     db: Session = Depends(get_db)
 ):
-    """Start monitoring a social media post"""
-    # Trigger async task
-    task = process_social_post_task.delay(
+    """
+    Monitor Twitter post and process comments
+    Creates issue from most liked comment
+    """
+    orchestration = OrchestrationService()
+    
+    result = await orchestration.process_twitter_post(
         post_id=request.post_id,
-        platform=request.platform,
         repo_full_name=request.repo_full_name,
-        github_token=token
+        github_token=token,
+        db=db
     )
     
-    return {
-        "task_id": task.id,
-        "status": "processing",
-        "message": "Started monitoring post"
-    }
+    return result
 
 
 @router.get("/feedback")
@@ -49,10 +48,11 @@ async def list_feedback(
     token: str = Depends(get_github_token),
     db: Session = Depends(get_db)
 ):
-    """List all ingested feedback"""
+    """List all ingested feedback, sorted by likes"""
     from app.models.social_feedback import SocialFeedback
     
     feedback = db.query(SocialFeedback).order_by(
+        SocialFeedback.likes.desc(),
         SocialFeedback.created_at.desc()
     ).limit(100).all()
     
@@ -63,8 +63,12 @@ async def list_feedback(
                 "platform": f.platform,
                 "author": f.author_username,
                 "text": f.text,
+                "likes": f.likes,
+                "replies": f.replies,
+                "reposts": f.reposts,
                 "priority_score": f.priority_score,
                 "status": f.status.value,
+                "has_embedding": f.embedding is not None,
                 "created_at": f.created_at.isoformat() if f.created_at else None
             }
             for f in feedback
