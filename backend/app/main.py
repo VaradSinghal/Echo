@@ -23,6 +23,18 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"⚠ Database initialization failed: {e}")
         print("  Continuing without database connection...")
+    
+    # Initialize Pinecone (non-blocking, runs in background)
+    try:
+        from app.services.pinecone_service import pinecone_service
+        # Run initialization in executor to avoid blocking
+        import asyncio
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(None, pinecone_service._initialize)
+    except Exception as e:
+        print(f"⚠ Pinecone initialization failed: {e}")
+        print("  Continuing without vector database...")
+    
     yield
     # Shutdown
     pass

@@ -1,40 +1,30 @@
-from sqlalchemy import Column, String, Integer, Float, DateTime, Text, ARRAY, Enum as SQLEnum, Boolean
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.sql import func
-from app.db.database import Base
+# This model is deprecated - use app.db.repositories.feedback_cluster_repo instead
 from app.models.enums import ClusterStatus
+from datetime import datetime
 import uuid
 
 
-class FeedbackCluster(Base):
-    __tablename__ = "feedback_clusters"
-    
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    feedback_ids = Column(ARRAY(String), nullable=False)  # SocialFeedback IDs
-    average_priority_score = Column(Float, default=0.0)
-    total_engagement = Column(Integer, default=0)
-    
-    # Synthesized issue data
-    issue_title = Column(String)
-    issue_description = Column(Text)
-    expected_behavior = Column(Text)
-    actual_behavior = Column(Text)
-    representative_quotes = Column(ARRAY(Text))
-    referenced_screenshots = Column(ARRAY(String))
-    probable_affected_files = Column(ARRAY(String))
-    
-    # GitHub integration
-    github_issue_number = Column(Integer)
-    github_issue_url = Column(String)
-    github_repo_full_name = Column(String)
-    
-    # Status
-    status = Column(SQLEnum(ClusterStatus), default=ClusterStatus.PENDING)
-    developer_approved = Column(Boolean, default=False)
-    approved_at = Column(DateTime(timezone=True))
-    
-    # Metadata
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    processed_at = Column(DateTime(timezone=True))
+class FeedbackCluster:
+    """Deprecated - Use Firestore repositories instead"""
+    def __init__(self, **kwargs):
+        self.id = kwargs.get('id', str(uuid.uuid4()))
+        self.feedback_ids = kwargs.get('feedback_ids', [])
+        self.average_priority_score = kwargs.get('average_priority_score', 0.0)
+        self.total_engagement = kwargs.get('total_engagement', 0)
+        self.issue_title = kwargs.get('issue_title')
+        self.issue_description = kwargs.get('issue_description')
+        self.expected_behavior = kwargs.get('expected_behavior')
+        self.actual_behavior = kwargs.get('actual_behavior')
+        self.representative_quotes = kwargs.get('representative_quotes', [])
+        self.referenced_screenshots = kwargs.get('referenced_screenshots', [])
+        self.probable_affected_files = kwargs.get('probable_affected_files', [])
+        self.github_issue_number = kwargs.get('github_issue_number')
+        self.github_issue_url = kwargs.get('github_issue_url')
+        self.github_repo_full_name = kwargs.get('github_repo_full_name')
+        self.status = kwargs.get('status', ClusterStatus.PENDING)
+        self.developer_approved = kwargs.get('developer_approved', False)
+        self.approved_at = kwargs.get('approved_at')
+        self.created_at = kwargs.get('created_at', datetime.utcnow())
+        self.processed_at = kwargs.get('processed_at')
 
 

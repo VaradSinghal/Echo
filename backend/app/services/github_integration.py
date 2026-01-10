@@ -209,4 +209,3 @@ class GitHubIntegrationService:
                 raise Exception(f"Failed to add comment: {response.text}")
             
             return response.json()
-

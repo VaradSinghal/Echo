@@ -3,12 +3,10 @@ Issue Synthesis Service
 Generates structured GitHub issues from feedback clusters using Grok-4-1-Fast-Reasoning
 """
 from typing import List, Dict
-from sqlalchemy.orm import Session
 from openai import OpenAI
 from app.core.config import settings
-from app.models.feedback_cluster import FeedbackCluster
-from app.models.social_feedback import SocialFeedback
 from app.models.enums import ClusterStatus
+from app.db.repositories import feedback_cluster_repo
 import json
 
 
@@ -22,36 +20,34 @@ class IssueSynthesisService:
 
     async def synthesize_issue(
         self,
-        cluster: FeedbackCluster,
-        feedback_list: List[SocialFeedback],
-        db: Session
+        cluster: Dict,
+        feedback_list: List[Dict]
     ) -> Dict:
         """
         Synthesize a GitHub issue from a feedback cluster
         
         Args:
-            cluster: FeedbackCluster object
-            feedback_list: List of SocialFeedback in the cluster
-            db: Database session
+            cluster: FeedbackCluster dictionary
+            feedback_list: List of feedback dictionaries in the cluster
         
         Returns:
             Dictionary with issue title, description, etc.
         """
         # Prepare context for AI
-        feedback_texts = [f.text for f in feedback_list if f.text]
+        feedback_texts = [f.get("text") for f in feedback_list if f.get("text")]
         representative_quotes = feedback_texts[:5]  # Top 5 quotes
         
         image_urls = []
         for feedback in feedback_list:
-            image_urls.extend(feedback.image_urls or [])
-            image_urls.extend(feedback.screenshot_urls or [])
+            image_urls.extend(feedback.get("image_urls") or [])
+            image_urls.extend(feedback.get("screenshot_urls") or [])
         
         # Build prompt
         prompt = self._build_synthesis_prompt(
             feedback_texts,
             representative_quotes,
             image_urls,
-            cluster.total_engagement
+            cluster.get("total_engagement", 0)
         )
         
         # Generate issue using Grok reasoning model
@@ -78,16 +74,16 @@ class IssueSynthesisService:
             issue_data = self._parse_issue_response(result_text)
             
             # Update cluster with synthesized data
-            cluster.issue_title = issue_data.get("title", "")
-            cluster.issue_description = issue_data.get("description", "")
-            cluster.expected_behavior = issue_data.get("expected_behavior", "")
-            cluster.actual_behavior = issue_data.get("actual_behavior", "")
-            cluster.representative_quotes = representative_quotes[:3]
-            cluster.referenced_screenshots = image_urls[:5]
-            cluster.probable_affected_files = issue_data.get("affected_files", [])
-            cluster.status = ClusterStatus.ISSUE_SYNTHESIZED
-            
-            db.commit()
+            feedback_cluster_repo.update(cluster["id"], {
+                "issue_title": issue_data.get("title", ""),
+                "issue_description": issue_data.get("description", ""),
+                "expected_behavior": issue_data.get("expected_behavior", ""),
+                "actual_behavior": issue_data.get("actual_behavior", ""),
+                "representative_quotes": representative_quotes[:3],
+                "referenced_screenshots": image_urls[:5],
+                "probable_affected_files": issue_data.get("affected_files", []),
+                "status": ClusterStatus.ISSUE_SYNTHESIZED.value
+            })
             
             return issue_data
         
@@ -171,8 +167,8 @@ Focus on:
 
     def _create_fallback_issue(
         self,
-        cluster: FeedbackCluster,
-        feedback_list: List[SocialFeedback]
+        cluster: Dict,
+        feedback_list: List[Dict]
     ) -> Dict:
         """Create a basic issue when AI synthesis fails"""
         first_feedback = feedback_list[0] if feedback_list else None
@@ -191,8 +187,7 @@ Focus on:
 
     async def batch_synthesize_issues(
         self,
-        clusters: List[FeedbackCluster],
-        db: Session
+        clusters: List[Dict]
     ) -> List[Dict]:
         """
         Synthesize issues for multiple clusters
@@ -206,24 +201,28 @@ Focus on:
         """
         synthesized = []
         
+        from app.db.repositories import social_feedback_repo
+        
         for cluster in clusters:
             # Get feedback for this cluster
-            feedback_list = db.query(SocialFeedback).filter(
-                SocialFeedback.id.in_(cluster.feedback_ids)
-            ).all()
+            feedback_list = []
+            for feedback_id in cluster.get("feedback_ids", []):
+                feedback = social_feedback_repo.get_by_id(feedback_id)
+                if feedback:
+                    feedback_list.append(feedback)
             
             if not feedback_list:
                 continue
             
-            issue_data = await self.synthesize_issue(cluster, feedback_list, db)
+            issue_data = await self.synthesize_issue(cluster, feedback_list)
             synthesized.append(issue_data)
         
         return synthesized
 
     async def synthesize_issue_from_feedback(
         self,
-        main_feedback: SocialFeedback,
-        related_feedback: List[SocialFeedback] = None
+        main_feedback: Dict,
+        related_feedback: List[Dict] = None
     ) -> tuple[str, str]:
         """
         Simple method to create issue title and body from feedback

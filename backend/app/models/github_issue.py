@@ -1,32 +1,24 @@
-from sqlalchemy import Column, String, Integer, DateTime, Text, ARRAY, Enum as SQLEnum, Boolean, ForeignKey
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.sql import func
-from app.db.database import Base
+# This model is deprecated - use app.db.repositories.github_issue_repo instead
 from app.models.enums import IssueStatus
+from datetime import datetime
 import uuid
 
 
-class GitHubIssue(Base):
-    __tablename__ = "github_issues"
-    
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    cluster_id = Column(String, ForeignKey("feedback_clusters.id"))
-    repo_full_name = Column(String, nullable=False)  # owner/repo
-    issue_number = Column(Integer)
-    issue_url = Column(String)
-    title = Column(String, nullable=False)
-    body = Column(Text, nullable=False)
-    
-    # Links to original feedback
-    social_feedback_ids = Column(ARRAY(String))
-    social_thread_urls = Column(ARRAY(String))
-    
-    # Status
-    status = Column(SQLEnum(IssueStatus), default=IssueStatus.DRAFT)
-    developer_approved = Column(Boolean, default=False)
-    
-    # Metadata
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+class GitHubIssue:
+    """Deprecated - Use Firestore repositories instead"""
+    def __init__(self, **kwargs):
+        self.id = kwargs.get('id', str(uuid.uuid4()))
+        self.cluster_id = kwargs.get('cluster_id')
+        self.repo_full_name = kwargs.get('repo_full_name', '')
+        self.issue_number = kwargs.get('issue_number')
+        self.issue_url = kwargs.get('issue_url')
+        self.title = kwargs.get('title', '')
+        self.body = kwargs.get('body', '')
+        self.social_feedback_ids = kwargs.get('social_feedback_ids', [])
+        self.social_thread_urls = kwargs.get('social_thread_urls', [])
+        self.status = kwargs.get('status', IssueStatus.DRAFT)
+        self.developer_approved = kwargs.get('developer_approved', False)
+        self.created_at = kwargs.get('created_at', datetime.utcnow())
+        self.updated_at = kwargs.get('updated_at')
 
 

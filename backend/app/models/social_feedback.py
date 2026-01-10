@@ -1,43 +1,33 @@
-from sqlalchemy import Column, String, Integer, Float, DateTime, Text, ARRAY, Enum as SQLEnum
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.sql import func
-from app.db.database import Base
+# This model is deprecated - use app.db.repositories.social_feedback_repo instead
+# Kept for backwards compatibility only
 from app.models.enums import FeedbackStatus
+from datetime import datetime
+from typing import Optional, List
 import uuid
 
 
-class SocialFeedback(Base):
-    __tablename__ = "social_feedback"
-    
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    platform = Column(String, nullable=False)  # "twitter", "linkedin"
-    post_id = Column(String, nullable=False)  # Original post ID
-    reply_id = Column(String, nullable=False, unique=True)  # This reply's ID
-    author_id = Column(String, nullable=False)
-    author_username = Column(String, nullable=False)
-    text = Column(Text)
-    image_urls = Column(ARRAY(String))
-    screenshot_urls = Column(ARRAY(String))
-    
-    # Engagement metrics
-    likes = Column(Integer, default=0)
-    replies = Column(Integer, default=0)
-    reposts = Column(Integer, default=0)
-    views = Column(Integer, default=0)
-    
-    # Priority score
-    priority_score = Column(Float, default=0.0)
-    
-    # Embedding vector for clustering (stored as pgvector)
-    embedding = Column(JSONB)  # Will use pgvector extension
-    
-    # Status
-    status = Column(SQLEnum(FeedbackStatus), default=FeedbackStatus.PENDING)
-    cluster_id = Column(String)  # Links to FeedbackCluster
-    
-    # Metadata
-    raw_json = Column(JSONB)  # Store original unmodified response
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    processed_at = Column(DateTime(timezone=True))
+class SocialFeedback:
+    """Deprecated - Use Firestore repositories instead"""
+    def __init__(self, **kwargs):
+        self.id = kwargs.get('id', str(uuid.uuid4()))
+        self.platform = kwargs.get('platform', '')
+        self.post_id = kwargs.get('post_id', '')
+        self.reply_id = kwargs.get('reply_id', '')
+        self.author_id = kwargs.get('author_id', '')
+        self.author_username = kwargs.get('author_username', '')
+        self.text = kwargs.get('text')
+        self.image_urls = kwargs.get('image_urls', [])
+        self.screenshot_urls = kwargs.get('screenshot_urls', [])
+        self.likes = kwargs.get('likes', 0)
+        self.replies = kwargs.get('replies', 0)
+        self.reposts = kwargs.get('reposts', 0)
+        self.views = kwargs.get('views', 0)
+        self.priority_score = kwargs.get('priority_score', 0.0)
+        self.embedding = kwargs.get('embedding')
+        self.status = kwargs.get('status', FeedbackStatus.PENDING)
+        self.cluster_id = kwargs.get('cluster_id')
+        self.raw_json = kwargs.get('raw_json', {})
+        self.created_at = kwargs.get('created_at', datetime.utcnow())
+        self.processed_at = kwargs.get('processed_at')
 
 

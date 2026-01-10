@@ -3,10 +3,6 @@ Simplified Orchestration Service
 Core pipeline: Twitter → Prioritize by likes → Create PR → Close Issue → DM users
 """
 from typing import List, Optional, Dict
-from sqlalchemy.orm import Session
-from app.models.social_feedback import SocialFeedback
-from app.models.github_issue import GitHubIssue
-from app.models.pull_request import PullRequest
 from app.models.enums import FeedbackStatus, IssueStatus, PRStatus
 from app.services.social_ingestion import SocialIngestionService
 from app.services.prioritization import PrioritizationService
@@ -14,6 +10,10 @@ from app.services.embedding import EmbeddingService
 from app.services.issue_synthesis import IssueSynthesisService
 from app.services.github_integration import GitHubIntegrationService
 from app.services.community_notification import CommunityNotificationService
+from app.services.pinecone_service import pinecone_service
+from app.db.repositories import (
+    social_feedback_repo, github_issue_repo, pull_request_repo
+)
 from app.core.config import settings
 from datetime import datetime
 
@@ -31,8 +31,7 @@ class OrchestrationService:
         self,
         post_id: str,
         repo_full_name: str,
-        github_token: str,
-        db: Session
+        github_token: str
     ) -> Dict:
         """
         Main pipeline: Process Twitter post from ingestion to PR creation
@@ -41,14 +40,13 @@ class OrchestrationService:
             post_id: Twitter post ID
             repo_full_name: Repository to create issues/PRs in
             github_token: GitHub access token
-            db: Database session
         
         Returns:
             Dictionary with processing results
         """
         # Step 1: Ingest Twitter comments/replies
         feedback_list = await self.social_ingestion.ingest_post_replies(
-            post_id, "twitter", db
+            post_id, "twitter"
         )
         
         if not feedback_list:
@@ -56,21 +54,31 @@ class OrchestrationService:
         
         # Step 2: Generate embeddings and store vectors for all feedback
         for feedback in feedback_list:
-            if feedback.text:
+            if feedback.get("text"):
                 try:
-                    embedding = await self.embedding.generate_text_embedding(feedback.text)
-                    feedback.embedding = embedding
-                    db.commit()
+                    embedding = await self.embedding.generate_text_embedding(feedback["text"])
+                    # Store embedding in Pinecone
+                    pinecone_service.upsert_vector(
+                        vector_id=feedback["id"],
+                        vector=embedding,
+                        metadata={
+                            "feedback_id": feedback["id"],
+                            "text": feedback["text"][:500],  # Truncate for metadata
+                            "platform": feedback.get("platform", "twitter")
+                        }
+                    )
+                    # Update feedback to mark embedding as stored
+                    social_feedback_repo.update_embedding(feedback["id"], embedding)
                 except Exception as e:
-                    print(f"Warning: Failed to generate embedding for feedback {feedback.id}: {e}")
+                    print(f"Warning: Failed to generate embedding for feedback {feedback['id']}: {e}")
         
         # Step 3: Prioritize feedback by likes (most liked first)
         high_priority_feedback = await self.prioritization.prioritize_feedback(
-            feedback_list, db
+            feedback_list
         )
         
         # Sort by likes (descending)
-        high_priority_feedback.sort(key=lambda x: x.likes, reverse=True)
+        high_priority_feedback.sort(key=lambda x: x.get("likes", 0), reverse=True)
         
         if not high_priority_feedback:
             return {"status": "no_high_priority", "message": "No high-priority feedback found"}
@@ -92,47 +100,44 @@ class OrchestrationService:
         )
         
         # Save issue to database
-        issue = GitHubIssue(
-            repo_full_name=repo_full_name,
-            issue_number=issue_data["number"],
-            issue_url=issue_data["url"],
-            title=issue_title,
-            body=issue_body,
-            social_feedback_ids=[f.id for f in high_priority_feedback[:5]],
-            status=IssueStatus.CREATED
-        )
-        db.add(issue)
-        db.commit()
-        db.refresh(issue)
+        issue_dict = {
+            "repo_full_name": repo_full_name,
+            "issue_number": issue_data["number"],
+            "issue_url": issue_data["url"],
+            "title": issue_title,
+            "body": issue_body,
+            "social_feedback_ids": [f["id"] for f in high_priority_feedback[:5]],
+            "status": IssueStatus.CREATED.value
+        }
+        issue_id = github_issue_repo.create_issue(issue_dict)
+        issue_dict["id"] = issue_id
         
         return {
             "status": "issue_created",
-            "issue_number": issue.issue_number,
-            "issue_url": issue.issue_url,
+            "issue_number": issue_dict["issue_number"],
+            "issue_url": issue_dict["issue_url"],
             "feedback_count": len(high_priority_feedback)
         }
 
     async def create_pr_and_close_issue(
         self,
-        issue: GitHubIssue,
+        issue: Dict,
         repo_full_name: str,
         github_token: str,
         pr_title: str,
         pr_body: str,
-        branch_name: str,
-        db: Session
+        branch_name: str
     ) -> Dict:
         """
         Create PR and close the associated issue
         
         Args:
-            issue: GitHubIssue object
+            issue: GitHub issue dictionary
             repo_full_name: Repository name
             github_token: GitHub access token
             pr_title: PR title
             pr_body: PR body/description
             branch_name: Branch name for PR
-            db: Database session
         
         Returns:
             Dictionary with PR and issue status
@@ -148,60 +153,63 @@ class OrchestrationService:
         )
         
         # Save PR to database
-        pr = PullRequest(
-            issue_id=issue.id,
-            repo_full_name=repo_full_name,
-            title=pr_title,
-            description=pr_body,
-            pr_number=pr_data["number"],
-            pr_url=pr_data["url"],
-            branch_name=branch_name,
-            status=PRStatus.PR_CREATED
-        )
-        db.add(pr)
+        pr_dict = {
+            "issue_id": issue["id"],
+            "repo_full_name": repo_full_name,
+            "title": pr_title,
+            "description": pr_body,
+            "pr_number": pr_data["number"],
+            "pr_url": pr_data["url"],
+            "branch_name": branch_name,
+            "status": PRStatus.PR_CREATED.value
+        }
+        pr_id = pull_request_repo.create_pr(pr_dict)
+        pr_dict["id"] = pr_id
         
         # Close the issue
         await self.github.close_issue(
             repo_full_name=repo_full_name,
-            issue_number=issue.issue_number,
+            issue_number=issue["issue_number"],
             github_token=github_token
         )
         
-        issue.status = IssueStatus.CLOSED
-        issue.closed_at = datetime.utcnow()
-        
-        db.commit()
-        db.refresh(pr)
+        github_issue_repo.update(issue["id"], {
+            "status": IssueStatus.CLOSED.value,
+            "closed_at": datetime.utcnow()
+        })
         
         # Step 5: DM users that their feedback was implemented
-        feedback_list = db.query(SocialFeedback).filter(
-            SocialFeedback.id.in_(issue.social_feedback_ids)
-        ).all()
+        feedback_ids = issue.get("social_feedback_ids", [])
+        feedback_list = []
+        for feedback_id in feedback_ids:
+            feedback = social_feedback_repo.get_by_id(feedback_id)
+            if feedback:
+                feedback_list.append(feedback)
         
         notification_result = await self.notification.notify_feedback_implemented(
-            pr=pr,
+            pr=pr_dict,
             issue=issue,
             feedback_list=feedback_list
         )
         
         return {
             "status": "success",
-            "pr_number": pr.pr_number,
-            "pr_url": pr.pr_url,
+            "pr_number": pr_dict["pr_number"],
+            "pr_url": pr_dict["pr_url"],
             "issue_closed": True,
             "notifications_sent": notification_result["notifications_sent"]
         }
 
-    def _build_issue_body(self, feedback: SocialFeedback, related_feedback: List[SocialFeedback]) -> str:
+    def _build_issue_body(self, feedback: Dict, related_feedback: List[Dict]) -> str:
         """Build GitHub issue body from feedback"""
-        body = f"## Feedback\n\n{feedback.text}\n\n"
-        body += f"**Author:** @{feedback.author_username}\n"
-        body += f"**Likes:** {feedback.likes} | **Replies:** {feedback.replies} | **Reposts:** {feedback.reposts}\n\n"
+        body = f"## Feedback\n\n{feedback.get('text', '')}\n\n"
+        body += f"**Author:** @{feedback.get('author_username', 'unknown')}\n"
+        body += f"**Likes:** {feedback.get('likes', 0)} | **Replies:** {feedback.get('replies', 0)} | **Reposts:** {feedback.get('reposts', 0)}\n\n"
         
         if related_feedback:
             body += "## Related Feedback\n\n"
             for related in related_feedback[:3]:
-                body += f"- {related.text[:200]}... (by @{related.author_username}, {related.likes} likes)\n\n"
+                body += f"- {related.get('text', '')[:200]}... (by @{related.get('author_username', 'unknown')}, {related.get('likes', 0)} likes)\n\n"
         
         body += f"\n---\n*Generated by Echo from Twitter feedback*"
         return body

@@ -6,10 +6,8 @@ import tweepy
 from typing import List, Dict, Optional
 from datetime import datetime
 from app.core.config import settings
-from app.models.social_feedback import SocialFeedback
 from app.models.enums import FeedbackStatus
-from sqlalchemy.orm import Session
-import json
+from app.db.repositories import social_feedback_repo
 
 
 class SocialIngestionService:
@@ -174,73 +172,75 @@ class SocialIngestionService:
 
     async def save_feedback(
         self,
-        feedback_data: Dict,
-        db: Session
-    ) -> SocialFeedback:
+        feedback_data: Dict
+    ) -> Dict:
         """
         Save social feedback to database
         
         Args:
             feedback_data: Dictionary containing feedback data
-            db: Database session
         
         Returns:
-            Saved SocialFeedback object
+            Saved feedback dictionary with id
         """
         # Check if feedback already exists
-        existing = db.query(SocialFeedback).filter(
-            SocialFeedback.reply_id == feedback_data["reply_id"]
-        ).first()
+        existing = social_feedback_repo.get_by_reply_id(feedback_data["reply_id"])
 
         if existing:
             # Update existing feedback
+            update_data = {}
             for key, value in feedback_data.items():
-                if hasattr(existing, key):
-                    setattr(existing, key, value)
-            existing.processed_at = datetime.utcnow()
-            db.commit()
+                if key != "reply_id":  # Don't update the unique identifier
+                    update_data[key] = value
+            update_data["processed_at"] = datetime.utcnow()
+            social_feedback_repo.update(existing["id"], update_data)
+            existing.update(update_data)
             return existing
 
         # Create new feedback
-        feedback = SocialFeedback(
-            platform=feedback_data["platform"],
-            post_id=feedback_data["post_id"],
-            reply_id=feedback_data["reply_id"],
-            author_id=feedback_data["author_id"],
-            author_username=feedback_data["author_username"],
-            text=feedback_data.get("text"),
-            image_urls=feedback_data.get("image_urls", []),
-            screenshot_urls=feedback_data.get("screenshot_urls", []),
-            likes=feedback_data.get("likes", 0),
-            replies=feedback_data.get("replies", 0),
-            reposts=feedback_data.get("reposts", 0),
-            views=feedback_data.get("views", 0),
-            status=FeedbackStatus.PENDING,
-            raw_json=json.dumps(feedback_data.get("raw_json", {})),
-            created_at=datetime.fromisoformat(feedback_data["created_at"]) if isinstance(feedback_data.get("created_at"), str) else datetime.utcnow()
-        )
+        feedback_dict = {
+            "platform": feedback_data["platform"],
+            "post_id": feedback_data["post_id"],
+            "reply_id": feedback_data["reply_id"],
+            "author_id": feedback_data["author_id"],
+            "author_username": feedback_data["author_username"],
+            "text": feedback_data.get("text"),
+            "image_urls": feedback_data.get("image_urls", []),
+            "screenshot_urls": feedback_data.get("screenshot_urls", []),
+            "likes": feedback_data.get("likes", 0),
+            "replies": feedback_data.get("replies", 0),
+            "reposts": feedback_data.get("reposts", 0),
+            "views": feedback_data.get("views", 0),
+            "status": FeedbackStatus.PENDING.value,
+            "raw_json": feedback_data.get("raw_json", {}),
+        }
+        
+        if "created_at" in feedback_data:
+            if isinstance(feedback_data["created_at"], str):
+                feedback_dict["created_at"] = datetime.fromisoformat(feedback_data["created_at"])
+            else:
+                feedback_dict["created_at"] = feedback_data["created_at"]
+        else:
+            feedback_dict["created_at"] = datetime.utcnow()
 
-        db.add(feedback)
-        db.commit()
-        db.refresh(feedback)
-        return feedback
+        feedback_id = social_feedback_repo.create_feedback(feedback_dict)
+        feedback_dict["id"] = feedback_id
+        return feedback_dict
 
     async def ingest_post_replies(
         self,
         post_id: str,
-        platform: str,
-        db: Session
-    ) -> List[SocialFeedback]:
+        platform: str
+    ) -> List[Dict]:
         """
         Main ingestion method: fetch and save all replies to a post
         
         Args:
             post_id: The post ID to monitor
             platform: "twitter" or "linkedin"
-            db: Database session
         
         Returns:
-            List of saved SocialFeedback objects
+            List of saved feedback dictionaries
         """
         # Fetch replies
         replies = await self.fetch_replies_to_post(post_id, platform)
@@ -248,7 +248,7 @@ class SocialIngestionService:
         # Save each reply
         saved_feedback = []
         for reply_data in replies:
-            feedback = await self.save_feedback(reply_data, db)
+            feedback = await self.save_feedback(reply_data)
             saved_feedback.append(feedback)
         
         return saved_feedback

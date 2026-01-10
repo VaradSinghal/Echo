@@ -1,6 +1,4 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
-from app.db.database import get_db
 from app.services.orchestration import OrchestrationService
 from pydantic import BaseModel
 from typing import Optional
@@ -16,15 +14,13 @@ class ProcessFeedbackRequest(BaseModel):
 
 @router.post("/process-feedback")
 async def process_feedback(
-    request: ProcessFeedbackRequest,
-    db: Session = Depends(get_db)
+    request: ProcessFeedbackRequest
 ):
     """Process social feedback through the pipeline"""
     try:
         result = await orchestration_service.process_social_feedback(
             request.post_id,
-            request.platform,
-            db
+            request.platform
         )
         return {"success": True, **result}
     except Exception as e:
@@ -37,14 +33,12 @@ class ClusterAndSynthesizeRequest(BaseModel):
 
 @router.post("/cluster-synthesize")
 async def cluster_and_synthesize(
-    request: ClusterAndSynthesizeRequest,
-    db: Session = Depends(get_db)
+    request: ClusterAndSynthesizeRequest
 ):
     """Cluster feedback and synthesize issues"""
     try:
         result = await orchestration_service.cluster_and_synthesize(
-            request.feedback_ids,
-            db
+            request.feedback_ids
         )
         return {"success": True, **result}
     except Exception as e:
@@ -59,16 +53,14 @@ class CreateIssueRequest(BaseModel):
 
 @router.post("/create-issue")
 async def create_issue(
-    request: CreateIssueRequest,
-    db: Session = Depends(get_db)
+    request: CreateIssueRequest
 ):
     """Create GitHub issue (requires approval)"""
     try:
         orchestration_service.set_github_token(request.github_token)
         result = await orchestration_service.create_github_issue(
             request.cluster_id,
-            request.repo_full_name,
-            db
+            request.repo_full_name
         )
         return {"success": True, **result}
     except Exception as e:
@@ -83,16 +75,14 @@ class GeneratePRRequest(BaseModel):
 
 @router.post("/generate-pr")
 async def generate_pr(
-    request: GeneratePRRequest,
-    db: Session = Depends(get_db)
+    request: GeneratePRRequest
 ):
     """Generate code and create PR"""
     try:
         orchestration_service.set_github_token(request.github_token)
         result = await orchestration_service.generate_and_verify_code(
             request.cluster_id,
-            request.repo_url,
-            db
+            request.repo_url
         )
         return {"success": True, **result}
     except Exception as e:

@@ -1,6 +1,4 @@
 from fastapi import APIRouter, HTTPException, Depends, Cookie
-from sqlalchemy.orm import Session
-from app.db.database import get_db
 import httpx
 from typing import Optional
 
@@ -46,8 +44,7 @@ async def get_user_info(
 
 @router.get("/repositories")
 async def list_repositories(
-    token: str = Depends(get_github_token),
-    db: Session = Depends(get_db)
+    token: str = Depends(get_github_token)
 ):
     """List user's GitHub repositories"""
     async with httpx.AsyncClient() as client:

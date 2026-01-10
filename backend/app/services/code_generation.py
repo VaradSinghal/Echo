@@ -6,11 +6,7 @@ from typing import Dict, List, Optional
 from pathlib import Path
 from openai import OpenAI
 from app.core.config import settings
-from app.models.feedback_cluster import FeedbackCluster
-from app.models.repository_analysis import RepositoryAnalysis
-from app.models.pull_request import PullRequest
 from app.models.enums import PRStatus
-from sqlalchemy.orm import Session
 import json
 
 
@@ -25,24 +21,23 @@ class CodeGenerationService:
 
     async def generate_test_first_implementation(
         self,
-        cluster: FeedbackCluster,
-        repo_analysis: RepositoryAnalysis,
-        issue_description: str,
-        db: Session
+        cluster: Dict,
+        repo_analysis: Dict,
+        issue_description: str
     ) -> Dict:
         """
         Generate test-first code implementation
         
         Args:
-            cluster: FeedbackCluster with issue data
-            repo_analysis: RepositoryAnalysis with stack info
+            cluster: Cluster dictionary with issue data
+            repo_analysis: Repository analysis dictionary with stack info
             issue_description: GitHub issue description
             db: Database session
         
         Returns:
             Dictionary with test files and implementation files
         """
-        repo_path = Path(self.sandbox_base) / repo_analysis.repo_full_name.replace("/", "_")
+        repo_path = Path(self.sandbox_base) / repo_analysis.get("repo_full_name", "").replace("/", "_")
         
         if not repo_path.exists():
             raise Exception("Repository not found in sandbox")
@@ -83,15 +78,15 @@ class CodeGenerationService:
 
     def _build_code_context(
         self,
-        cluster: FeedbackCluster,
-        repo_analysis: RepositoryAnalysis,
+        cluster: Dict,
+        repo_analysis: Dict,
         repo_path: Path
     ) -> Dict:
         """Build context for code generation"""
         # Read relevant source files
         relevant_files = []
-        if cluster.probable_affected_files:
-            for file_path in cluster.probable_affected_files[:5]:
+        if cluster.get("probable_affected_files"):
+            for file_path in cluster.get("probable_affected_files", [])[:5]:
                 full_path = repo_path / file_path
                 if full_path.exists():
                     try:
@@ -104,18 +99,18 @@ class CodeGenerationService:
                         pass
         
         return {
-            "issue_title": cluster.issue_title,
-            "issue_description": cluster.issue_description,
-            "expected_behavior": cluster.expected_behavior,
-            "actual_behavior": cluster.actual_behavior,
-            "language": repo_analysis.primary_language,
-            "framework": repo_analysis.framework,
-            "test_framework": repo_analysis.test_framework,
-            "build_system": repo_analysis.build_system,
-            "source_dirs": repo_analysis.source_directories,
-            "test_dirs": repo_analysis.test_directories,
+            "issue_title": cluster.get("issue_title", ""),
+            "issue_description": cluster.get("issue_description", ""),
+            "expected_behavior": cluster.get("expected_behavior", ""),
+            "actual_behavior": cluster.get("actual_behavior", ""),
+            "language": repo_analysis.get("primary_language"),
+            "framework": repo_analysis.get("framework"),
+            "test_framework": repo_analysis.get("test_framework"),
+            "build_system": repo_analysis.get("build_system"),
+            "source_dirs": repo_analysis.get("source_directories", []),
+            "test_dirs": repo_analysis.get("test_directories", []),
             "relevant_files": relevant_files,
-            "dependencies": repo_analysis.dependencies
+            "dependencies": repo_analysis.get("dependencies", {})
         }
 
     async def _generate_failing_tests(self, context: Dict, repo_path: Path) -> List[Dict]:
@@ -280,7 +275,7 @@ Return JSON format:
             print(f"Error generating implementation: {e}")
             return []
 
-    async def _run_tests(self, repo_path: Path, repo_analysis: RepositoryAnalysis) -> Dict:
+    async def _run_tests(self, repo_path: Path, repo_analysis: Dict) -> Dict:
         """Run tests and return results"""
         # This will be implemented in verification service
         # Placeholder for now
@@ -314,11 +309,11 @@ Return JSON format:
         self,
         test_files: List[Dict],
         impl_files: List[Dict],
-        cluster: FeedbackCluster
+        cluster: Dict
     ) -> str:
         """Create human-readable implementation plan"""
         plan = f"## Implementation Plan\n\n"
-        plan += f"**Issue:** {cluster.issue_title}\n\n"
+        plan += f"**Issue:** {cluster.get('issue_title', '')}\n\n"
         plan += f"### Test Files Created:\n"
         for test_file in test_files:
             plan += f"- `{test_file['path']}`\n"
@@ -326,7 +321,7 @@ Return JSON format:
         for impl_file in impl_files:
             plan += f"- `{impl_file['path']}`\n"
         plan += f"\n### Changes:\n"
-        plan += f"- Implements: {cluster.expected_behavior}\n"
-        plan += f"- Fixes: {cluster.actual_behavior}\n"
+        plan += f"- Implements: {cluster.get('expected_behavior', '')}\n"
+        plan += f"- Fixes: {cluster.get('actual_behavior', '')}\n"
         
         return plan

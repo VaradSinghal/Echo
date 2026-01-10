@@ -8,8 +8,7 @@ import json
 from typing import Dict, List, Optional
 from pathlib import Path
 from git import Repo
-from sqlalchemy.orm import Session
-from app.models.repository_analysis import RepositoryAnalysis
+from app.db.repositories import repository_analysis_repo
 from app.core.config import settings
 import httpx
 
@@ -22,9 +21,8 @@ class RepositoryAnalysisService:
         self,
         repo_full_name: str,
         repo_url: str,
-        github_token: str,
-        db: Session
-    ) -> RepositoryAnalysis:
+        github_token: str
+    ) -> Dict:
         """
         Analyze a repository and detect its stack
         
@@ -32,15 +30,12 @@ class RepositoryAnalysisService:
             repo_full_name: owner/repo format
             repo_url: Repository URL
             github_token: GitHub access token
-            db: Database session
         
         Returns:
-            RepositoryAnalysis object
+            Repository analysis dictionary
         """
         # Check if analysis already exists
-        existing = db.query(RepositoryAnalysis).filter(
-            RepositoryAnalysis.repo_full_name == repo_full_name
-        ).first()
+        existing = repository_analysis_repo.get_by_repo(repo_full_name)
         
         if existing:
             return existing
@@ -53,14 +48,15 @@ class RepositoryAnalysisService:
         
         try:
             # Detect stack
-            analysis = await self._detect_stack(repo_path, repo_full_name, repo_url)
+            analysis_dict = await self._detect_stack(repo_path, repo_full_name, repo_url)
+            analysis_dict["repo_full_name"] = repo_full_name
+            analysis_dict["repo_url"] = repo_url
             
             # Save to database
-            db.add(analysis)
-            db.commit()
-            db.refresh(analysis)
+            analysis_id = repository_analysis_repo.create_analysis(analysis_dict)
+            analysis_dict["id"] = analysis_id
             
-            return analysis
+            return analysis_dict
         
         finally:
             # Cleanup: remove cloned repo (or keep for caching)

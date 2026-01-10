@@ -1,11 +1,8 @@
 from fastapi import APIRouter, HTTPException, Depends, Cookie
-from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional
-from app.db.database import get_db
 from app.services.orchestration import OrchestrationService
-from app.models.feedback_cluster import FeedbackCluster
-from app.models.github_issue import GitHubIssue
+from app.db.repositories import feedback_cluster_repo, github_issue_repo
 
 router = APIRouter()
 
@@ -25,58 +22,52 @@ class CreateIssueRequest(BaseModel):
 @router.post("/create")
 async def create_issue(
     request: CreateIssueRequest,
-    token: str = Depends(get_github_token),
-    db: Session = Depends(get_db)
+    token: str = Depends(get_github_token)
 ):
     """Create GitHub issue from cluster (requires approval)"""
-    cluster = db.query(FeedbackCluster).filter(
-        FeedbackCluster.id == request.cluster_id
-    ).first()
+    cluster = feedback_cluster_repo.get_by_id(request.cluster_id)
     
     if not cluster:
         raise HTTPException(status_code=404, detail="Cluster not found")
     
-    if cluster.status.value != "issue_synthesized":
+    if cluster.get("status") != "issue_synthesized":
         raise HTTPException(
             status_code=400,
-            detail=f"Cluster status is {cluster.status.value}, must be 'issue_synthesized'"
+            detail=f"Cluster status is {cluster.get('status')}, must be 'issue_synthesized'"
         )
     
     orchestration = OrchestrationService()
     issue = await orchestration.create_github_issue(
         cluster=cluster,
         repo_full_name=request.repo_full_name,
-        github_token=token,
-        db=db
+        github_token=token
     )
     
     return {
-        "issue_id": issue.id,
-        "issue_number": issue.issue_number,
-        "issue_url": issue.issue_url,
+        "issue_id": issue.get("id"),
+        "issue_number": issue.get("issue_number"),
+        "issue_url": issue.get("issue_url"),
         "status": "created"
     }
 
 
 @router.get("/pending")
 async def list_pending_issues(
-    token: str = Depends(get_github_token),
-    db: Session = Depends(get_db)
+    token: str = Depends(get_github_token)
 ):
     """List clusters awaiting issue creation approval"""
-    clusters = db.query(FeedbackCluster).filter(
-        FeedbackCluster.status == "issue_synthesized"
-    ).all()
+    from app.models.enums import ClusterStatus
+    clusters = feedback_cluster_repo.get_by_status(ClusterStatus.ISSUE_SYNTHESIZED)
     
     return {
         "clusters": [
             {
-                "id": c.id,
-                "issue_title": c.issue_title,
-                "issue_description": c.issue_description,
-                "average_priority_score": c.average_priority_score,
-                "total_engagement": c.total_engagement,
-                "feedback_count": len(c.feedback_ids)
+                "id": c.get("id"),
+                "issue_title": c.get("issue_title"),
+                "issue_description": c.get("issue_description"),
+                "average_priority_score": c.get("average_priority_score", 0.0),
+                "total_engagement": c.get("total_engagement", 0),
+                "feedback_count": len(c.get("feedback_ids", []))
             }
             for c in clusters
         ]
@@ -86,19 +77,17 @@ async def list_pending_issues(
 @router.post("/{cluster_id}/approve")
 async def approve_issue_creation(
     cluster_id: str,
-    token: str = Depends(get_github_token),
-    db: Session = Depends(get_db)
+    token: str = Depends(get_github_token)
 ):
     """Approve issue creation for a cluster"""
-    cluster = db.query(FeedbackCluster).filter(
-        FeedbackCluster.id == cluster_id
-    ).first()
+    cluster = feedback_cluster_repo.get_by_id(cluster_id)
     
     if not cluster:
         raise HTTPException(status_code=404, detail="Cluster not found")
     
-    cluster.developer_approved = True
-    cluster.status = "approved"
-    db.commit()
+    feedback_cluster_repo.update(cluster_id, {
+        "developer_approved": True,
+        "status": "approved"
+    })
     
     return {"status": "approved", "cluster_id": cluster_id}

@@ -1,35 +1,22 @@
 """
 Celery tasks for code generation and verification
 """
-import asyncio
 from celery import shared_task
 from app.services.code_generation import CodeGenerationService
 from app.services.verification import VerificationService
-from app.db.database import SessionLocal
-
-
-def run_async(coro):
-    """Helper to run async functions in sync context"""
-    try:
-        loop = asyncio.get_event_loop()
-    except RuntimeError:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-    return loop.run_until_complete(coro)
+from app.db.database import init_firebase
+from app.db.repositories import feedback_cluster_repo, repository_analysis_repo, pull_request_repo
+from app.utils.async_helpers import run_async
 
 
 @shared_task
 def generate_code_task(cluster_id: str, repo_full_name: str, github_token: str):
     """Task to generate code for a cluster"""
-    db = SessionLocal()
+    init_firebase()
     try:
-        from app.models.feedback_cluster import FeedbackCluster
-        from app.models.repository_analysis import RepositoryAnalysis
         from app.services.repository_analysis import RepositoryAnalysisService
         
-        cluster = db.query(FeedbackCluster).filter(
-            FeedbackCluster.id == cluster_id
-        ).first()
+        cluster = feedback_cluster_repo.get_by_id(cluster_id)
         
         if not cluster:
             return {"error": "Cluster not found"}
@@ -40,8 +27,7 @@ def generate_code_task(cluster_id: str, repo_full_name: str, github_token: str):
             repo_analysis_service.analyze_repository(
                 repo_full_name=repo_full_name,
                 repo_url=f"https://github.com/{repo_full_name}",
-                github_token=github_token,
-                db=db
+                github_token=github_token
             )
         )
         
@@ -51,8 +37,7 @@ def generate_code_task(cluster_id: str, repo_full_name: str, github_token: str):
             code_service.generate_test_first_implementation(
                 cluster=cluster,
                 repo_analysis=repo_analysis,
-                issue_description=cluster.issue_description or "",
-                db=db
+                issue_description=cluster.get("issue_description") or ""
             )
         )
         
@@ -60,28 +45,25 @@ def generate_code_task(cluster_id: str, repo_full_name: str, github_token: str):
             "test_files": len(result.get("test_files", [])),
             "impl_files": len(result.get("implementation_files", []))
         }
-    finally:
-        db.close()
+    except Exception as e:
+        print(f"Error in generate_code_task: {e}")
+        raise
 
 
 @shared_task
 def verify_code_task(pr_id: str):
     """Task to verify generated code"""
-    db = SessionLocal()
+    init_firebase()
     try:
-        from app.models.pull_request import PullRequest
-        from app.models.repository_analysis import RepositoryAnalysis
         from pathlib import Path
         from app.core.config import settings
         
-        pr = db.query(PullRequest).filter(PullRequest.id == pr_id).first()
+        pr = pull_request_repo.get_by_id(pr_id)
         
         if not pr:
             return {"error": "PR not found"}
         
-        repo_analysis = db.query(RepositoryAnalysis).filter(
-            RepositoryAnalysis.repo_full_name == pr.repo_full_name
-        ).first()
+        repo_analysis = repository_analysis_repo.get_by_repo(pr.get("repo_full_name"))
         
         if not repo_analysis:
             return {"error": "Repository analysis not found"}
@@ -89,22 +71,23 @@ def verify_code_task(pr_id: str):
         verification_service = VerificationService()
         result = run_async(
             verification_service.verify_implementation(
-                repo_path=Path(settings.SANDBOX_BASE_PATH) / pr.repo_full_name.replace("/", "_"),
+                repo_path=Path(settings.SANDBOX_BASE_PATH) / pr.get("repo_full_name").replace("/", "_"),
                 repo_analysis=repo_analysis,
                 pr=pr
             )
         )
         
         # Update PR
-        pr.verification_result = result
-        pr.tests_passing = result.get("tests_passed", False)
-        pr.build_passing = result.get("build_passed", False)
-        pr.lint_passing = result.get("lint_passed", False)
-        pr.retry_count += 1
-        
-        db.commit()
+        pull_request_repo.update(pr_id, {
+            "verification_result": result,
+            "tests_passing": result.get("tests_passed", False),
+            "build_passing": result.get("build_passed", False),
+            "lint_passing": result.get("lint_passed", False),
+            "retry_count": pr.get("retry_count", 0) + 1
+        })
         
         return result
-    finally:
-        db.close()
+    except Exception as e:
+        print(f"Error in verify_code_task: {e}")
+        raise
 

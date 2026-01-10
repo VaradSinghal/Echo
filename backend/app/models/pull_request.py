@@ -1,49 +1,37 @@
-from sqlalchemy import Column, String, Integer, Float, DateTime, Text, ARRAY, Enum as SQLEnum, Boolean
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.sql import func
-from app.db.database import Base
+# This model is deprecated - use app.db.repositories.pull_request_repo instead
 from app.models.enums import PRStatus
+from datetime import datetime
 import uuid
 
 
-class PullRequest(Base):
-    __tablename__ = "pull_requests"
-    
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    cluster_id = Column(String)
-    issue_id = Column(String)
-    repo_full_name = Column(String, nullable=False)
-    pr_number = Column(Integer)
-    pr_url = Column(String)
-    branch_name = Column(String)  # echo/feedback-<id>
-    title = Column(String)
-    description = Column(Text)
-    
-    # Implementation details
-    implementation_plan = Column(Text)
-    modified_files = Column(ARRAY(String))
-    test_files = Column(ARRAY(String))
-    
-    # Verification results
-    verification_result = Column(JSONB)
-    retry_count = Column(Integer, default=0)
-    build_output = Column(Text)
-    test_output = Column(Text)
-    lint_output = Column(Text)
-    
-    # Confidence metrics
-    confidence_score = Column(Float, default=0.0)
-    tests_passing = Column(Boolean, default=False)
-    build_passing = Column(Boolean, default=False)
-    lint_passing = Column(Boolean, default=False)
-    
-    # Status - NEVER auto-merge
-    status = Column(SQLEnum(PRStatus), default=PRStatus.DRAFT)
-    developer_approved = Column(Boolean, default=False)
-    approved_at = Column(DateTime(timezone=True))
-    
-    # Metadata
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+class PullRequest:
+    """Deprecated - Use Firestore repositories instead"""
+    def __init__(self, **kwargs):
+        self.id = kwargs.get('id', str(uuid.uuid4()))
+        self.cluster_id = kwargs.get('cluster_id')
+        self.issue_id = kwargs.get('issue_id')
+        self.repo_full_name = kwargs.get('repo_full_name', '')
+        self.pr_number = kwargs.get('pr_number')
+        self.pr_url = kwargs.get('pr_url')
+        self.branch_name = kwargs.get('branch_name')
+        self.title = kwargs.get('title')
+        self.description = kwargs.get('description')
+        self.implementation_plan = kwargs.get('implementation_plan')
+        self.modified_files = kwargs.get('modified_files', [])
+        self.test_files = kwargs.get('test_files', [])
+        self.verification_result = kwargs.get('verification_result', {})
+        self.retry_count = kwargs.get('retry_count', 0)
+        self.build_output = kwargs.get('build_output')
+        self.test_output = kwargs.get('test_output')
+        self.lint_output = kwargs.get('lint_output')
+        self.confidence_score = kwargs.get('confidence_score', 0.0)
+        self.tests_passing = kwargs.get('tests_passing', False)
+        self.build_passing = kwargs.get('build_passing', False)
+        self.lint_passing = kwargs.get('lint_passing', False)
+        self.status = kwargs.get('status', PRStatus.DRAFT)
+        self.developer_approved = kwargs.get('developer_approved', False)
+        self.approved_at = kwargs.get('approved_at')
+        self.created_at = kwargs.get('created_at', datetime.utcnow())
+        self.updated_at = kwargs.get('updated_at')
 
 

@@ -128,8 +128,47 @@ function TabButton({ active, onClick, icon, label }: { active: boolean, onClick:
 }
 
 function RepositoriesTab() {
+  const [repositories, setRepositories] = useState<any[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+
+  useEffect(() => {
+    fetchRepositories()
+  }, [])
+
+  const fetchRepositories = async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/repositories`, {
+        credentials: 'include',
+      })
+      if (response.ok) {
+        const data = await response.json()
+        setRepositories(data.repositories || [])
+      }
+    } catch (error) {
+      console.error('Error fetching repositories:', error)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const handleConnectRepo = () => {
     window.location.href = '/repos/select'
+  }
+
+  const formatDate = (dateStr: string | null) => {
+    if (!dateStr) return 'Never'
+    try {
+      const date = new Date(dateStr)
+      const now = new Date()
+      const diffInHours = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60))
+      if (diffInHours < 1) return 'Just now'
+      if (diffInHours < 24) return `${diffInHours}h ago`
+      const diffInDays = Math.floor(diffInHours / 24)
+      if (diffInDays < 7) return `${diffInDays}d ago`
+      return date.toLocaleDateString()
+    } catch {
+      return dateStr
+    }
   }
 
   return (
@@ -144,7 +183,43 @@ function RepositoriesTab() {
           Connect Repository
         </button>
       </div>
-      <div className="text-white/40">No repositories connected yet. Connect your first repository to get started.</div>
+      
+      {isLoading ? (
+        <div className="text-center py-12">
+          <div className="w-8 h-8 border-2 border-white/20 border-t-white rounded-full animate-spin mx-auto mb-4" />
+          <p className="text-white/60">Loading repositories...</p>
+        </div>
+      ) : repositories.length === 0 ? (
+        <div className="text-white/40">No repositories connected yet. Connect your first repository to get started.</div>
+      ) : (
+        <div className="space-y-3">
+          {repositories.map((repo) => (
+            <Link
+              key={repo.full_name}
+              href={`/repos/${encodeURIComponent(repo.full_name)}`}
+              className="block border border-white/10 rounded-lg p-4 hover:bg-white/5 transition-colors"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <Github className="w-5 h-5 text-white/60" />
+                  <div>
+                    <h3 className="font-semibold text-white">{repo.full_name}</h3>
+                    <div className="flex items-center gap-4 mt-1 text-sm text-white/40">
+                      <span>{repo.issues_count} issues</span>
+                      <span>{repo.prs_count} PRs</span>
+                      {repo.analyzed && <span className="text-green-400">Analyzed</span>}
+                    </div>
+                  </div>
+                </div>
+                <div className="text-right text-sm text-white/40">
+                  <div>Last activity</div>
+                  <div>{formatDate(repo.last_activity)}</div>
+                </div>
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

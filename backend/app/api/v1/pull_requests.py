@@ -1,10 +1,9 @@
 from fastapi import APIRouter, HTTPException, Depends, Cookie
-from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional
-from app.db.database import get_db
+from datetime import datetime
 from app.services.orchestration import OrchestrationService
-from app.models.github_issue import GitHubIssue
+from app.db.repositories import github_issue_repo
 
 router = APIRouter()
 
@@ -27,16 +26,13 @@ class CreatePRRequest(BaseModel):
 @router.post("/create")
 async def create_pr_and_close_issue(
     request: CreatePRRequest,
-    token: str = Depends(get_github_token),
-    db: Session = Depends(get_db)
+    token: str = Depends(get_github_token)
 ):
     """
     Create PR and close the associated issue
     Also DMs users that their feedback was implemented
     """
-    issue = db.query(GitHubIssue).filter(
-        GitHubIssue.id == request.issue_id
-    ).first()
+    issue = github_issue_repo.get_by_id(request.issue_id)
     
     if not issue:
         raise HTTPException(status_code=404, detail="Issue not found")
@@ -48,8 +44,7 @@ async def create_pr_and_close_issue(
         github_token=token,
         pr_title=request.pr_title,
         pr_body=request.pr_body,
-        branch_name=request.branch_name,
-        db=db
+        branch_name=request.branch_name
     )
     
     return result
@@ -57,26 +52,30 @@ async def create_pr_and_close_issue(
 
 @router.get("/issues")
 async def list_issues(
-    token: str = Depends(get_github_token),
-    db: Session = Depends(get_db)
+    token: str = Depends(get_github_token)
 ):
     """List all GitHub issues"""
-    issues = db.query(GitHubIssue).order_by(
-        GitHubIssue.created_at.desc()
-    ).limit(100).all()
+    all_issues = github_issue_repo.get_all()
+    
+    # Sort by created_at descending and limit to 100
+    sorted_issues = sorted(
+        all_issues,
+        key=lambda x: x.get("created_at", datetime.min),
+        reverse=True
+    )[:100]
     
     return {
         "issues": [
             {
-                "id": issue.id,
-                "issue_number": issue.issue_number,
-                "issue_url": issue.issue_url,
-                "title": issue.title,
-                "status": issue.status.value,
-                "repo_full_name": issue.repo_full_name,
-                "created_at": issue.created_at.isoformat() if issue.created_at else None,
-                "closed_at": issue.closed_at.isoformat() if issue.closed_at else None
+                "id": issue.get("id"),
+                "issue_number": issue.get("issue_number"),
+                "issue_url": issue.get("issue_url"),
+                "title": issue.get("title"),
+                "status": issue.get("status"),
+                "repo_full_name": issue.get("repo_full_name"),
+                "created_at": issue.get("created_at").isoformat() if issue.get("created_at") else None,
+                "closed_at": issue.get("closed_at").isoformat() if issue.get("closed_at") else None
             }
-            for issue in issues
+            for issue in sorted_issues
         ]
     }

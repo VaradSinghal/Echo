@@ -1,10 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
-from app.db.database import get_db
 from app.services.clustering import ClusteringService
 from app.services.issue_synthesis import IssueSynthesisService
-from app.models.feedback_cluster import FeedbackCluster
-from app.models.social_feedback import SocialFeedback
+from app.db.repositories import feedback_cluster_repo, social_feedback_repo
 from pydantic import BaseModel
 from typing import List
 
@@ -19,35 +16,37 @@ class ClusterFeedbackRequest(BaseModel):
 
 @router.post("/cluster")
 async def cluster_feedback(
-    request: ClusterFeedbackRequest,
-    db: Session = Depends(get_db)
+    request: ClusterFeedbackRequest
 ):
     """Cluster feedback and synthesize issues"""
     try:
-        feedback_list = db.query(SocialFeedback).filter(
-            SocialFeedback.id.in_(request.feedback_ids)
-        ).all()
+        feedback_list = []
+        for feedback_id in request.feedback_ids:
+            feedback = social_feedback_repo.get_by_id(feedback_id)
+            if feedback:
+                feedback_list.append(feedback)
         
-        clusters = await clustering_service.cluster_feedback(feedback_list, db)
+        clusters = await clustering_service.cluster_feedback(feedback_list)
         
         # Synthesize issues
         synthesized = []
         for cluster in clusters:
-            cluster_feedback = db.query(SocialFeedback).filter(
-                SocialFeedback.id.in_(cluster.feedback_ids)
-            ).all()
+            cluster_feedback = []
+            for feedback_id in cluster.get("feedback_ids", []):
+                feedback = social_feedback_repo.get_by_id(feedback_id)
+                if feedback:
+                    cluster_feedback.append(feedback)
             
             cluster = await issue_synthesis_service.synthesize_issue(
                 cluster,
-                cluster_feedback,
-                db
+                cluster_feedback
             )
             
             synthesized.append({
-                "id": cluster.id,
-                "issue_title": cluster.issue_title,
-                "issue_description": cluster.issue_description,
-                "status": cluster.status.value
+                "id": cluster.get("id"),
+                "issue_title": cluster.get("issue_title"),
+                "issue_description": cluster.get("issue_description"),
+                "status": cluster.get("status")
             })
         
         return {"success": True, "clusters": synthesized}
@@ -57,41 +56,36 @@ async def cluster_feedback(
 
 @router.get("/{cluster_id}")
 async def get_cluster(
-    cluster_id: str,
-    db: Session = Depends(get_db)
+    cluster_id: str
 ):
     """Get cluster details"""
-    cluster = db.query(FeedbackCluster).filter(
-        FeedbackCluster.id == cluster_id
-    ).first()
+    cluster = feedback_cluster_repo.get_by_id(cluster_id)
     
     if not cluster:
         raise HTTPException(status_code=404, detail="Cluster not found")
     
     return {
-        "id": cluster.id,
-        "issue_title": cluster.issue_title,
-        "issue_description": cluster.issue_description,
-        "status": cluster.status.value,
-        "developer_approved": cluster.developer_approved
+        "id": cluster.get("id"),
+        "issue_title": cluster.get("issue_title"),
+        "issue_description": cluster.get("issue_description"),
+        "status": cluster.get("status"),
+        "developer_approved": cluster.get("developer_approved", False)
     }
 
 
 @router.post("/{cluster_id}/approve")
 async def approve_cluster(
-    cluster_id: str,
-    db: Session = Depends(get_db)
+    cluster_id: str
 ):
     """Approve cluster for issue creation"""
-    cluster = db.query(FeedbackCluster).filter(
-        FeedbackCluster.id == cluster_id
-    ).first()
+    cluster = feedback_cluster_repo.get_by_id(cluster_id)
     
     if not cluster:
         raise HTTPException(status_code=404, detail="Cluster not found")
     
-    cluster.developer_approved = True
-    db.commit()
+    feedback_cluster_repo.update(cluster_id, {
+        "developer_approved": True
+    })
     
     return {"success": True, "message": "Cluster approved"}
 

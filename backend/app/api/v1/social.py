@@ -1,9 +1,9 @@
 from fastapi import APIRouter, HTTPException, Depends, Cookie
-from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional
-from app.db.database import get_db
+from datetime import datetime
 from app.services.orchestration import OrchestrationService
+from app.db.repositories import social_feedback_repo
 from app.tasks.social_tasks import process_social_post_task
 
 router = APIRouter()
@@ -24,8 +24,7 @@ class MonitorPostRequest(BaseModel):
 @router.post("/monitor")
 async def monitor_twitter_post(
     request: MonitorPostRequest,
-    token: str = Depends(get_github_token),
-    db: Session = Depends(get_db)
+    token: str = Depends(get_github_token)
 ):
     """
     Monitor Twitter post and process comments
@@ -36,8 +35,7 @@ async def monitor_twitter_post(
     result = await orchestration.process_twitter_post(
         post_id=request.post_id,
         repo_full_name=request.repo_full_name,
-        github_token=token,
-        db=db
+        github_token=token
     )
     
     return result
@@ -45,32 +43,34 @@ async def monitor_twitter_post(
 
 @router.get("/feedback")
 async def list_feedback(
-    token: str = Depends(get_github_token),
-    db: Session = Depends(get_db)
+    token: str = Depends(get_github_token)
 ):
     """List all ingested feedback, sorted by likes"""
-    from app.models.social_feedback import SocialFeedback
+    # Get all feedback and sort by likes
+    all_feedback = social_feedback_repo.get_all()
     
-    feedback = db.query(SocialFeedback).order_by(
-        SocialFeedback.likes.desc(),
-        SocialFeedback.created_at.desc()
-    ).limit(100).all()
+    # Sort by likes (descending) and created_at (descending)
+    sorted_feedback = sorted(
+        all_feedback,
+        key=lambda x: (x.get("likes", 0), x.get("created_at", datetime.min)),
+        reverse=True
+    )[:100]
     
     return {
         "feedback": [
             {
-                "id": f.id,
-                "platform": f.platform,
-                "author": f.author_username,
-                "text": f.text,
-                "likes": f.likes,
-                "replies": f.replies,
-                "reposts": f.reposts,
-                "priority_score": f.priority_score,
-                "status": f.status.value,
-                "has_embedding": f.embedding is not None,
-                "created_at": f.created_at.isoformat() if f.created_at else None
+                "id": f.get("id"),
+                "platform": f.get("platform"),
+                "author": f.get("author_username"),
+                "text": f.get("text"),
+                "likes": f.get("likes", 0),
+                "replies": f.get("replies", 0),
+                "reposts": f.get("reposts", 0),
+                "priority_score": f.get("priority_score", 0.0),
+                "status": f.get("status"),
+                "has_embedding": f.get("has_embedding", False),
+                "created_at": f.get("created_at").isoformat() if f.get("created_at") else None
             }
-            for f in feedback
+            for f in sorted_feedback
         ]
     }

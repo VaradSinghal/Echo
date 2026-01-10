@@ -2,11 +2,10 @@
 Signal Prioritization Service
 Computes priority scores and filters low-signal feedback
 """
-from typing import List
-from sqlalchemy.orm import Session
-from app.models.social_feedback import SocialFeedback
+from typing import List, Dict
 from app.models.enums import FeedbackStatus
 from app.core.config import settings
+from app.db.repositories import social_feedback_repo
 
 
 class PrioritizationService:
@@ -16,31 +15,32 @@ class PrioritizationService:
         self.repost_weight = settings.PRIORITIZATION_REPOST_WEIGHT
         self.min_score = settings.PRIORITIZATION_MIN_SCORE
 
-    def calculate_priority_score(self, feedback: SocialFeedback) -> float:
+    def calculate_priority_score(self, feedback: Dict) -> float:
         """
         Calculate priority score for feedback
         
         Formula: score = (reply_count * 10) + (likes * 2) + (reposts * 5)
         
         Args:
-            feedback: SocialFeedback object
+            feedback: Feedback dictionary
         
         Returns:
             Priority score (float)
         """
         score = (
-            feedback.replies * self.reply_weight +
-            feedback.likes * self.like_weight +
-            feedback.reposts * self.repost_weight
+            feedback.get("replies", 0) * self.reply_weight +
+            feedback.get("likes", 0) * self.like_weight +
+            feedback.get("reposts", 0) * self.repost_weight
         )
         
         # Bonus for having images/screenshots (indicates detailed feedback)
-        if feedback.image_urls or feedback.screenshot_urls:
+        if feedback.get("image_urls") or feedback.get("screenshot_urls"):
             score += 5
         
         # Bonus for longer text (more detailed feedback)
-        if feedback.text:
-            word_count = len(feedback.text.split())
+        text = feedback.get("text")
+        if text:
+            word_count = len(text.split())
             if word_count > 50:
                 score += 3
             elif word_count > 20:
@@ -48,12 +48,12 @@ class PrioritizationService:
         
         return score
 
-    def is_high_priority(self, feedback: SocialFeedback) -> bool:
+    def is_high_priority(self, feedback: Dict) -> bool:
         """
         Check if feedback meets minimum priority threshold
         
         Args:
-            feedback: SocialFeedback object
+            feedback: Feedback dictionary
         
         Returns:
             True if high priority, False otherwise
@@ -61,20 +61,21 @@ class PrioritizationService:
         score = self.calculate_priority_score(feedback)
         return score >= self.min_score
 
-    def is_spam(self, feedback: SocialFeedback) -> bool:
+    def is_spam(self, feedback: Dict) -> bool:
         """
         Basic spam detection
         
         Args:
-            feedback: SocialFeedback object
+            feedback: Feedback dictionary
         
         Returns:
             True if likely spam, False otherwise
         """
-        if not feedback.text:
+        text = feedback.get("text")
+        if not text:
             return False
         
-        text_lower = feedback.text.lower()
+        text_lower = text.lower()
         
         # Spam indicators
         spam_keywords = [
@@ -93,32 +94,34 @@ class PrioritizationService:
                 return True
         
         # Check for very short text with high engagement (suspicious)
-        if len(feedback.text) < 10 and (feedback.likes + feedback.reposts) > 100:
+        if len(text) < 10 and (feedback.get("likes", 0) + feedback.get("reposts", 0)) > 100:
             return True
         
         return False
 
-    def is_duplicate(self, feedback: SocialFeedback, existing_feedback: List[SocialFeedback]) -> bool:
+    def is_duplicate(self, feedback: Dict, existing_feedback: List[Dict]) -> bool:
         """
         Check if feedback is a duplicate
         
         Args:
-            feedback: SocialFeedback object to check
-            existing_feedback: List of existing feedback to compare against
+            feedback: Feedback dictionary to check
+            existing_feedback: List of existing feedback dictionaries to compare against
         
         Returns:
             True if duplicate, False otherwise
         """
-        if not feedback.text:
+        text = feedback.get("text")
+        if not text:
             return False
         
-        feedback_text_normalized = feedback.text.lower().strip()
+        feedback_text_normalized = text.lower().strip()
         
         for existing in existing_feedback:
-            if not existing.text:
+            existing_text = existing.get("text")
+            if not existing_text:
                 continue
             
-            existing_text_normalized = existing.text.lower().strip()
+            existing_text_normalized = existing_text.lower().strip()
             
             # Exact match
             if feedback_text_normalized == existing_text_normalized:
@@ -155,15 +158,13 @@ class PrioritizationService:
 
     async def prioritize_feedback(
         self,
-        feedback_list: List[SocialFeedback],
-        db: Session
-    ) -> List[SocialFeedback]:
+        feedback_list: List[Dict]
+    ) -> List[Dict]:
         """
         Prioritize and filter feedback
         
         Args:
-            feedback_list: List of SocialFeedback objects
-            db: Database session
+            feedback_list: List of feedback dictionaries
         
         Returns:
             List of high-priority, non-spam, non-duplicate feedback
@@ -174,29 +175,38 @@ class PrioritizationService:
         for feedback in feedback_list:
             # Calculate priority score
             score = self.calculate_priority_score(feedback)
-            feedback.priority_score = score
+            feedback["priority_score"] = score
             
             # Check if spam
             if self.is_spam(feedback):
-                feedback.status = FeedbackStatus.IGNORED
-                db.commit()
+                social_feedback_repo.update(feedback["id"], {
+                    "status": FeedbackStatus.IGNORED.value,
+                    "priority_score": score
+                })
                 continue
             
             # Check if duplicate
             if self.is_duplicate(feedback, seen_feedback):
-                feedback.status = FeedbackStatus.IGNORED
-                db.commit()
+                social_feedback_repo.update(feedback["id"], {
+                    "status": FeedbackStatus.IGNORED.value,
+                    "priority_score": score
+                })
                 continue
             
             # Check if high priority
             if not self.is_high_priority(feedback):
-                feedback.status = FeedbackStatus.IGNORED
-                db.commit()
+                social_feedback_repo.update(feedback["id"], {
+                    "status": FeedbackStatus.IGNORED.value,
+                    "priority_score": score
+                })
                 continue
             
             # Mark as processing
-            feedback.status = FeedbackStatus.PROCESSING
-            db.commit()
+            social_feedback_repo.update(feedback["id"], {
+                "status": FeedbackStatus.PROCESSING.value,
+                "priority_score": score
+            })
+            feedback["status"] = FeedbackStatus.PROCESSING.value
             
             processed.append(feedback)
             seen_feedback.append(feedback)
