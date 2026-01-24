@@ -43,7 +43,7 @@ class PineconeService:
             return
         
         if not self.api_key:
-            print("⚠ Pinecone API key not set. Vector operations will be disabled.")
+            print("[WARN] Pinecone API key not set. Vector operations will be disabled.")
             return
         
         try:
@@ -69,31 +69,31 @@ class PineconeService:
                             region=settings.PINECONE_ENVIRONMENT
                         )
                     )
-                    print(f"✓ Pinecone index '{self.index_name}' creation initiated (will be ready shortly)")
+                    print(f"[OK] Pinecone index '{self.index_name}' creation initiated (will be ready shortly)")
                 else:
-                    print(f"✓ Using existing Pinecone index: {self.index_name}")
+                    print(f"[OK] Using existing Pinecone index: {self.index_name}")
                 
                 # Connect to index (non-blocking - will connect when needed)
                 try:
                     self.index = self.client.Index(self.index_name)
                     self._initialized = True
-                    print("✓ Pinecone initialized successfully")
+                    print("[OK] Pinecone initialized successfully")
                 except Exception as idx_error:
-                    print(f"⚠ Could not connect to index immediately: {idx_error}")
+                    print(f"[WARN] Could not connect to index immediately: {idx_error}")
                     print("  Index will be connected on first use")
                     self._initialized = False
                     
             except Exception as idx_error:
-                print(f"⚠ Could not list/access indexes: {idx_error}")
+                print(f"[WARN] Could not list/access indexes: {idx_error}")
                 print("  Pinecone client initialized but index operations may fail")
                 self._initialized = False
                 
         except ImportError as e:
-            print(f"⚠ Pinecone package not available: {e}")
+            print(f"[WARN] Pinecone package not available: {e}")
             print("  Vector operations will be disabled")
             self._initialized = False
         except Exception as e:
-            print(f"⚠ Warning: Could not initialize Pinecone: {e}")
+            print(f"[WARN] Warning: Could not initialize Pinecone: {e}")
             print("  Continuing without vector database...")
             self._initialized = False
     

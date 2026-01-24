@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Depends, Cookie
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 from datetime import datetime
+import httpx
 from app.db.repositories import (
     repository_analysis_repo,
     github_issue_repo,
@@ -30,13 +31,53 @@ async def connect_repository(
     token: str = Depends(get_github_token)
 ):
     """Connect a repository to Echo"""
-    # TODO: Verify user has access to this repo
-    # TODO: Store repository connection in database
-    # TODO: Trigger repository analysis
+    repo_full_name = request.repo_full_name
+    
+    # Verify user has access to this repo via GitHub API
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"https://api.github.com/repos/{repo_full_name}",
+                headers={
+                    "Authorization": f"token {token}",
+                    "Accept": "application/vnd.github.v3+json",
+                },
+            )
+            if response.status_code == 404:
+                raise HTTPException(status_code=404, detail="Repository not found or access denied")
+            if response.status_code != 200:
+                raise HTTPException(status_code=response.status_code, detail="Failed to verify repository access")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error verifying repository: {str(e)}")
+    
+    # Store repository connection by creating/updating repository analysis
+    # This serves as the connection record
+    existing_analysis = repository_analysis_repo.get_by_repo(repo_full_name)
+    
+    if not existing_analysis:
+        # Create a basic repository analysis entry
+        repo_data = {
+            "repo_full_name": repo_full_name,
+            "repo_url": f"https://github.com/{repo_full_name}",
+            "default_branch": "main",  # Will be updated during analysis
+            "analyzed_at": datetime.utcnow(),
+            "analysis_version": "1.0",
+            "connected_at": datetime.utcnow(),
+        }
+        repository_analysis_repo.create(repo_data)
+    else:
+        # Update existing analysis with connection timestamp
+        repository_analysis_repo.update(existing_analysis.get("id"), {
+            "connected_at": datetime.utcnow()
+        })
+    
+    # TODO: Trigger repository analysis asynchronously
     
     return {
         "success": True,
-        "repo_full_name": request.repo_full_name,
+        "repo_full_name": repo_full_name,
         "message": "Repository connected successfully"
     }
 
@@ -46,36 +87,44 @@ async def list_connected_repositories(
     token: str = Depends(get_github_token)
 ):
     """List repositories connected to Echo"""
-    # Get all repositories that have issues or PRs
+    # Get all repository analyses (these represent connected repositories)
+    all_analyses = repository_analysis_repo.get_all()
+    
+    # Also get repos from issues and PRs (for backwards compatibility)
     all_issues = github_issue_repo.get_all()
     all_prs = pull_request_repo.get_all()
     
     # Extract unique repo names
     repo_names = set()
+    for analysis in all_analyses:
+        repo_names.add(analysis.get("repo_full_name"))
     for issue in all_issues:
         repo_names.add(issue.get("repo_full_name"))
     for pr in all_prs:
         repo_names.add(pr.get("repo_full_name"))
     
-    # Get repository analyses
-    all_analyses = repository_analysis_repo.get_all()
-    for analysis in all_analyses:
-        repo_names.add(analysis.get("repo_full_name"))
-    
     repositories = []
     for repo_name in repo_names:
-        # Get stats for this repo
-        issues = github_issue_repo.get_by_repo(repo_name)
-        prs = pull_request_repo.get_by_repo(repo_name)
-        analysis = repository_analysis_repo.get_by_repo(repo_name)
-        
-        repositories.append({
-            "full_name": repo_name,
-            "issues_count": len(issues),
-            "prs_count": len(prs),
-            "analyzed": analysis is not None,
-            "last_activity": _get_last_activity_date(issues, prs)
-        })
+        try:
+            # Get stats for this repo
+            issues = github_issue_repo.get_by_repo(repo_name)
+            prs = pull_request_repo.get_by_repo(repo_name)
+            analysis = repository_analysis_repo.get_by_repo(repo_name)
+            
+            repositories.append({
+                "full_name": repo_name,
+                "issues_count": len(issues),
+                "prs_count": len(prs),
+                "analyzed": analysis is not None,
+                "last_activity": _get_last_activity_date(issues, prs)
+            })
+        except Exception as e:
+            # Skip repos that cause errors (e.g., index issues)
+            print(f"Warning: Error processing repo {repo_name}: {e}")
+            continue
+    
+    # Sort by last activity (most recent first)
+    repositories.sort(key=lambda x: x["last_activity"] or "", reverse=True)
     
     return {
         "repositories": repositories

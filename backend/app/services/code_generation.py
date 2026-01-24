@@ -1,10 +1,10 @@
 """
 Test-First Code Generation Service
-Generates failing tests first, then implementation code using Grok-Code-Fast-1
+Generates failing tests first, then implementation code using Google Gemini
 """
 from typing import Dict, List, Optional
 from pathlib import Path
-from openai import OpenAI
+import google.generativeai as genai
 from app.core.config import settings
 from app.models.enums import PRStatus
 import json
@@ -12,11 +12,11 @@ import json
 
 class CodeGenerationService:
     def __init__(self):
-        self.client = OpenAI(
-            api_key=settings.GROK_API_KEY,
-            base_url=settings.GROK_BASE_URL
-        )
-        self.model = "grok-code-fast-1"  # Adjust based on actual model name
+        if settings.GEMINI_API_KEY:
+            genai.configure(api_key=settings.GEMINI_API_KEY)
+            self.model_name = settings.SYNTHESIS_MODEL # Using the same powerful model for coding
+        else:
+            self.model_name = None
         self.sandbox_base = settings.SANDBOX_BASE_PATH
 
     async def generate_test_first_implementation(
@@ -27,15 +27,6 @@ class CodeGenerationService:
     ) -> Dict:
         """
         Generate test-first code implementation
-        
-        Args:
-            cluster: Cluster dictionary with issue data
-            repo_analysis: Repository analysis dictionary with stack info
-            issue_description: GitHub issue description
-            db: Database session
-        
-        Returns:
-            Dictionary with test files and implementation files
         """
         repo_path = Path(self.sandbox_base) / repo_analysis.get("repo_full_name", "").replace("/", "_")
         
@@ -90,7 +81,7 @@ class CodeGenerationService:
                 full_path = repo_path / file_path
                 if full_path.exists():
                     try:
-                        with open(full_path) as f:
+                        with open(full_path, "r", encoding="utf-8") as f:
                             relevant_files.append({
                                 "path": file_path,
                                 "content": f.read()[:2000]  # Limit size
@@ -148,23 +139,16 @@ Return JSON format:
 """
         
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": "You are an expert at writing test-first code. Generate failing tests that clearly reproduce the issue."
-                    },
-                    {
-                        "role": "user",
-                        "content": prompt
-                    }
-                ],
-                temperature=0.3,
-                max_tokens=2000
+            model = genai.GenerativeModel(self.model_name)
+            response = model.generate_content(
+                prompt,
+                generation_config=genai.types.GenerationConfig(
+                    temperature=0.3,
+                    max_output_tokens=2000,
+                )
             )
             
-            result_text = response.choices[0].message.content
+            result_text = response.text
             test_data = self._parse_code_response(result_text)
             
             # Write test files
@@ -173,7 +157,7 @@ Return JSON format:
                 file_path = repo_path / file_data["path"]
                 file_path.parent.mkdir(parents=True, exist_ok=True)
                 
-                with open(file_path, "w") as f:
+                with open(file_path, "w", encoding="utf-8") as f:
                     f.write(file_data["content"])
                 
                 test_files.append({
@@ -184,7 +168,7 @@ Return JSON format:
             return test_files
         
         except Exception as e:
-            print(f"Error generating tests: {e}")
+            print(f"Error generating tests with Gemini: {e}")
             return []
 
     async def _regenerate_tests(
@@ -194,7 +178,6 @@ Return JSON format:
         test_results: Dict
     ) -> List[Dict]:
         """Regenerate tests if they're passing when they shouldn't"""
-        # Similar to _generate_failing_tests but with feedback
         return await self._generate_failing_tests(context, repo_path)
 
     async def _generate_implementation(
@@ -236,23 +219,16 @@ Return JSON format:
 """
         
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": "You are an expert developer. Generate clean, maintainable code that makes tests pass."
-                    },
-                    {
-                        "role": "user",
-                        "content": prompt
-                    }
-                ],
-                temperature=0.3,
-                max_tokens=3000
+            model = genai.GenerativeModel(self.model_name)
+            response = model.generate_content(
+                prompt,
+                generation_config=genai.types.GenerationConfig(
+                    temperature=0.3,
+                    max_output_tokens=3000,
+                )
             )
             
-            result_text = response.choices[0].message.content
+            result_text = response.text
             impl_data = self._parse_code_response(result_text)
             
             # Write implementation files
@@ -261,7 +237,7 @@ Return JSON format:
                 file_path = repo_path / file_data["path"]
                 file_path.parent.mkdir(parents=True, exist_ok=True)
                 
-                with open(file_path, "w") as f:
+                with open(file_path, "w", encoding="utf-8") as f:
                     f.write(file_data["content"])
                 
                 impl_files.append({
@@ -272,7 +248,7 @@ Return JSON format:
             return impl_files
         
         except Exception as e:
-            print(f"Error generating implementation: {e}")
+            print(f"Error generating implementation with Gemini: {e}")
             return []
 
     async def _run_tests(self, repo_path: Path, repo_analysis: Dict) -> Dict:

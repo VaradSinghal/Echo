@@ -29,6 +29,14 @@ ghapi==1.0.4
 # X/Twitter API
 tweepy==4.14.0
 
+# Reddit API
+praw==7.7.1
+
+# Web scraping (for LinkedIn)
+beautifulsoup4==4.12.3
+lxml==5.1.0
+selenium==4.16.0
+
 # AI / OpenAI / Grok compatibility
 openai==1.109.1
 tiktoken==0.7.0

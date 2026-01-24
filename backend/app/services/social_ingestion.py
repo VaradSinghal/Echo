@@ -215,6 +215,10 @@ class SocialIngestionService:
             "raw_json": feedback_data.get("raw_json", {}),
         }
         
+        # Add repository association if provided
+        if "repo_full_name" in feedback_data:
+            feedback_dict["repo_full_name"] = feedback_data["repo_full_name"]
+        
         if "created_at" in feedback_data:
             if isinstance(feedback_data["created_at"], str):
                 feedback_dict["created_at"] = datetime.fromisoformat(feedback_data["created_at"])
@@ -230,7 +234,8 @@ class SocialIngestionService:
     async def ingest_post_replies(
         self,
         post_id: str,
-        platform: str
+        platform: str,
+        repo_full_name: Optional[str] = None
     ) -> List[Dict]:
         """
         Main ingestion method: fetch and save all replies to a post
@@ -238,6 +243,7 @@ class SocialIngestionService:
         Args:
             post_id: The post ID to monitor
             platform: "twitter" or "linkedin"
+            repo_full_name: Optional repository to associate feedback with
         
         Returns:
             List of saved feedback dictionaries
@@ -245,9 +251,17 @@ class SocialIngestionService:
         # Fetch replies
         replies = await self.fetch_replies_to_post(post_id, platform)
         
-        # Save each reply
+        # If repo_full_name not provided, try to get from mapping
+        if not repo_full_name:
+            from app.db.repositories import post_repository_mapping_repo
+            repo_full_name = post_repository_mapping_repo.get_repo_by_post(post_id, platform)
+        
+        # Save each reply with repository association
         saved_feedback = []
         for reply_data in replies:
+            # Add repository association if available
+            if repo_full_name:
+                reply_data["repo_full_name"] = repo_full_name
             feedback = await self.save_feedback(reply_data)
             saved_feedback.append(feedback)
         

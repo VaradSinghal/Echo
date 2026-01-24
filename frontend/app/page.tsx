@@ -1,20 +1,37 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1'
 
 export default function Home() {
   const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    // Check for OAuth errors in URL
+    const params = new URLSearchParams(window.location.search)
+    const errorParam = params.get('error')
+    const errorDesc = params.get('error_description')
+    
+    if (errorParam) {
+      setError(errorDesc || errorParam)
+      // Clean URL
+      window.history.replaceState({}, '', '/')
+    }
+  }, [])
 
   const handleGitHubAuth = async () => {
     setIsLoading(true)
+    setError(null)
     try {
       // Redirect to backend GitHub OAuth endpoint
       window.location.href = `${API_BASE_URL}/oauth/github/authorize`
+      // Note: setIsLoading(false) won't run because page redirects
     } catch (error) {
       console.error('Auth error:', error)
       setIsLoading(false)
+      setError('Failed to start authentication. Please try again.')
     }
   }
 

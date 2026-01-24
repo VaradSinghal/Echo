@@ -1,9 +1,9 @@
 """
 Issue Synthesis Service
-Generates structured GitHub issues from feedback clusters using Grok-4-1-Fast-Reasoning
+Generates structured GitHub issues from feedback clusters using Google Gemini
 """
 from typing import List, Dict
-from openai import OpenAI
+import google.generativeai as genai
 from app.core.config import settings
 from app.models.enums import ClusterStatus
 from app.db.repositories import feedback_cluster_repo
@@ -12,11 +12,11 @@ import json
 
 class IssueSynthesisService:
     def __init__(self):
-        self.client = OpenAI(
-            api_key=settings.GROK_API_KEY,
-            base_url=settings.GROK_BASE_URL
-        )
-        self.model = "grok-2-1212"  # Adjust based on actual Grok reasoning model
+        if settings.GEMINI_API_KEY:
+            genai.configure(api_key=settings.GEMINI_API_KEY)
+            self.model_name = settings.SYNTHESIS_MODEL
+        else:
+            self.model_name = None
 
     async def synthesize_issue(
         self,
@@ -25,14 +25,10 @@ class IssueSynthesisService:
     ) -> Dict:
         """
         Synthesize a GitHub issue from a feedback cluster
-        
-        Args:
-            cluster: FeedbackCluster dictionary
-            feedback_list: List of feedback dictionaries in the cluster
-        
-        Returns:
-            Dictionary with issue title, description, etc.
         """
+        if not self.model_name:
+            return self._create_fallback_issue(cluster, feedback_list)
+
         # Prepare context for AI
         feedback_texts = [f.get("text") for f in feedback_list if f.get("text")]
         representative_quotes = feedback_texts[:5]  # Top 5 quotes
@@ -50,25 +46,18 @@ class IssueSynthesisService:
             cluster.get("total_engagement", 0)
         )
         
-        # Generate issue using Grok reasoning model
+        # Generate issue using Gemini
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": "You are an expert at analyzing user feedback and creating clear, actionable GitHub issues. Focus on the actual problem users are experiencing, not implementation details."
-                    },
-                    {
-                        "role": "user",
-                        "content": prompt
-                    }
-                ],
-                temperature=0.7,
-                max_tokens=1000
+            model = genai.GenerativeModel(self.model_name)
+            response = model.generate_content(
+                prompt,
+                generation_config=genai.types.GenerationConfig(
+                    temperature=0.7,
+                    max_output_tokens=1000,
+                )
             )
             
-            result_text = response.choices[0].message.content
+            result_text = response.text
             
             # Parse structured response
             issue_data = self._parse_issue_response(result_text)
@@ -88,7 +77,7 @@ class IssueSynthesisService:
             return issue_data
         
         except Exception as e:
-            print(f"Error synthesizing issue: {e}")
+            print(f"Error synthesizing issue with Gemini: {e}")
             # Fallback: create basic issue
             return self._create_fallback_issue(cluster, feedback_list)
 

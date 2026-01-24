@@ -147,6 +147,17 @@ class ClusteringService:
             if not cluster_feedback:
                 continue
             
+            # Determine repository for this cluster
+            # Use the most common repo_full_name from feedback in the cluster
+            repo_counts = {}
+            for f in cluster_feedback:
+                repo = f.get("repo_full_name")
+                if repo:
+                    repo_counts[repo] = repo_counts.get(repo, 0) + 1
+            
+            # Get the most common repository, or None if no repo association
+            cluster_repo = max(repo_counts.items(), key=lambda x: x[1])[0] if repo_counts else None
+            
             # Calculate average priority score
             avg_priority = sum(f.get("priority_score", 0) for f in cluster_feedback) / len(cluster_feedback)
             
@@ -163,6 +174,10 @@ class ClusteringService:
                 "status": ClusterStatus.PENDING.value,
                 "created_at": datetime.utcnow()
             }
+            
+            # Add repository association if available
+            if cluster_repo:
+                cluster_dict["github_repo_full_name"] = cluster_repo
             
             cluster_id = feedback_cluster_repo.create_cluster(cluster_dict)
             cluster_dict["id"] = cluster_id

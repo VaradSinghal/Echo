@@ -32,8 +32,8 @@ class Settings(BaseSettings):
     # Pinecone Configuration
     PINECONE_API_KEY: str = ""
     PINECONE_ENVIRONMENT: str = "us-east-1"
-    PINECONE_INDEX_NAME: str = "echo-feedback-vectors"
-    PINECONE_DIMENSION: int = 1536  # Vector dimension for embeddings
+    PINECONE_INDEX_NAME: str = "echo-feedback-gemini"
+    PINECONE_DIMENSION: int = 768  # Vector dimension for Gemini text-embedding-004
     
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
@@ -52,9 +52,27 @@ class Settings(BaseSettings):
     TWITTER_ACCESS_TOKEN: str = ""
     TWITTER_ACCESS_TOKEN_SECRET: str = ""
     
+    # Reddit
+    REDDIT_CLIENT_ID: str = ""
+    REDDIT_CLIENT_SECRET: str = ""
+    REDDIT_USER_AGENT: str = "Echo/1.0 (Community Feedback Bot)"
+    REDDIT_USERNAME: str = ""
+    REDDIT_PASSWORD: str = ""
+    
+    # LinkedIn (web scraping - credentials optional)
+    LINKEDIN_EMAIL: str = ""
+    LINKEDIN_PASSWORD: str = ""
+    
     # Grok AI
-    GROK_API_KEY: str
+    GROK_API_KEY: str = ""
     GROK_BASE_URL: str = "https://api.x.ai/v1"
+
+    # Gemini AI
+    GEMINI_API_KEY: str = ""
+    GEMINI_EMBEDDING_MODEL: str = "models/text-embedding-004"
+    GEMINI_VISION_MODEL: str = "gemini-1.5-flash"
+    SYNTHESIS_MODEL: str = "gemini-1.5-pro" # Unified model choice for reasoning
+
     
     # Sandbox
     SANDBOX_BASE_PATH: str = "/tmp/echo-sandbox"

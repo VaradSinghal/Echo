@@ -12,7 +12,8 @@ from app.services.github_integration import GitHubIntegrationService
 from app.services.community_notification import CommunityNotificationService
 from app.services.pinecone_service import pinecone_service
 from app.db.repositories import (
-    social_feedback_repo, github_issue_repo, pull_request_repo
+    social_feedback_repo, github_issue_repo, pull_request_repo,
+    post_repository_mapping_repo
 )
 from app.core.config import settings
 from datetime import datetime
@@ -44,9 +45,16 @@ class OrchestrationService:
         Returns:
             Dictionary with processing results
         """
-        # Step 1: Ingest Twitter comments/replies
+        # Step 0: Create post-to-repository mapping
+        post_repository_mapping_repo.create_mapping(
+            post_id=post_id,
+            platform="twitter",
+            repo_full_name=repo_full_name
+        )
+        
+        # Step 1: Ingest Twitter comments/replies with repository association
         feedback_list = await self.social_ingestion.ingest_post_replies(
-            post_id, "twitter"
+            post_id, "twitter", repo_full_name=repo_full_name
         )
         
         if not feedback_list:

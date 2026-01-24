@@ -3,12 +3,12 @@
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { 
-  Github, 
-  GitBranch, 
-  AlertCircle, 
-  CheckCircle, 
-  Clock, 
+import {
+  Github,
+  GitBranch,
+  AlertCircle,
+  CheckCircle,
+  Clock,
   TrendingUp,
   MessageSquare,
   Activity,
@@ -16,8 +16,10 @@ import {
   ExternalLink,
   Zap,
   Code,
-  FileCode
+  FileCode,
+  BarChart3
 } from 'lucide-react'
+import AnalyticsView from '../../components/AnalyticsView'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1'
 
@@ -55,7 +57,7 @@ export default function RepositoryDetailPage() {
   const [activity, setActivity] = useState<RepositoryActivity | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<'overview' | 'activity' | 'issues' | 'prs'>('overview')
+  const [activeTab, setActiveTab] = useState<'overview' | 'analytics' | 'activity' | 'issues' | 'prs'>('overview')
 
   useEffect(() => {
     fetchActivity()
@@ -192,6 +194,12 @@ export default function RepositoryDetailPage() {
             label="Overview"
           />
           <TabButton
+            active={activeTab === 'analytics'}
+            onClick={() => setActiveTab('analytics')}
+            icon={<BarChart3 className="w-4 h-4" />}
+            label="Analytics"
+          />
+          <TabButton
             active={activeTab === 'activity'}
             onClick={() => setActiveTab('activity')}
             icon={<Activity className="w-4 h-4" />}
@@ -214,6 +222,13 @@ export default function RepositoryDetailPage() {
         {/* Content */}
         <div className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-lg p-6">
           {activeTab === 'overview' && <OverviewTab activity={activity} />}
+          {activeTab === 'analytics' && (
+            <AnalyticsView
+              repoFullName={repoFullName}
+              statistics={activity.statistics}
+              feedback={activity.feedback}
+            />
+          )}
           {activeTab === 'activity' && <ActivityTab timeline={activity.activity_timeline} />}
           {activeTab === 'issues' && <IssuesTab issues={activity.issues} />}
           {activeTab === 'prs' && <PRsTab prs={activity.pull_requests} />}
@@ -260,11 +275,10 @@ function TabButton({ active, onClick, icon, label }: {
   return (
     <button
       onClick={onClick}
-      className={`flex items-center gap-2 px-4 py-2 border-b-2 transition-colors ${
-        active
+      className={`flex items-center gap-2 px-4 py-2 border-b-2 transition-colors ${active
           ? 'border-white text-white'
           : 'border-transparent text-white/60 hover:text-white/80'
-      }`}
+        }`}
     >
       {icon}
       <span>{label}</span>
@@ -365,7 +379,7 @@ function StageCard({ stage, status, count, icon }: {
   icon: React.ReactNode
 }) {
   const statusColor = status === 'active' ? 'text-green-400' : 'text-white/40'
-  
+
   return (
     <div className="bg-white/5 border border-white/10 rounded-lg p-4">
       <div className="flex items-center justify-between mb-2">

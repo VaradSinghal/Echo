@@ -1,6 +1,13 @@
 from enum import Enum
 
 
+class Platform(str, Enum):
+    TWITTER = "twitter"
+    REDDIT = "reddit"
+    LINKEDIN = "linkedin"
+    MANUAL = "manual"
+
+
 class FeedbackStatus(str, Enum):
     PENDING = "pending"
     PROCESSING = "processing"
@@ -26,6 +33,8 @@ class IssueStatus(str, Enum):
     AWAITING_APPROVAL = "awaiting_approval"
     APPROVED = "approved"
     CREATED = "created"
+    IN_PROGRESS = "in_progress"
+    CLOSED = "closed"
     REJECTED = "rejected"
 
 

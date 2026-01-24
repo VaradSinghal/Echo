@@ -7,6 +7,11 @@ from app.services.github_integration import GitHubIntegrationService
 from app.services.orchestration import OrchestrationService
 from app.services.community_notification import CommunityNotificationService
 
+# Platform-specific ingestion services
+from app.services.reddit_ingestion import RedditIngestionService, reddit_service
+from app.services.linkedin_ingestion import LinkedInIngestionService, linkedin_service
+from app.services.manual_ingestion import ManualIngestionService, manual_service
+
 __all__ = [
     "SocialIngestionService",
     "PrioritizationService",
@@ -15,5 +20,11 @@ __all__ = [
     "GitHubIntegrationService",
     "OrchestrationService",
     "CommunityNotificationService",
+    "RedditIngestionService",
+    "reddit_service",
+    "LinkedInIngestionService",
+    "linkedin_service",
+    "ManualIngestionService",
+    "manual_service",
 ]
 

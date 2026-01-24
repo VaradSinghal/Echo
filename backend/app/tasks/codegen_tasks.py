@@ -10,7 +10,7 @@ from app.utils.async_helpers import run_async
 
 
 @shared_task
-def generate_code_task(cluster_id: str, repo_full_name: str, github_token: str):
+def generate_code_task(cluster_id: str, repo_full_name: str = None, github_token: str = None):
     """Task to generate code for a cluster"""
     init_firebase()
     try:
@@ -20,6 +20,12 @@ def generate_code_task(cluster_id: str, repo_full_name: str, github_token: str):
         
         if not cluster:
             return {"error": "Cluster not found"}
+        
+        # Get repository from cluster if not provided
+        if not repo_full_name:
+            repo_full_name = cluster.get("github_repo_full_name")
+            if not repo_full_name:
+                return {"error": "No repository associated with cluster"}
         
         # Analyze repo if needed
         repo_analysis_service = RepositoryAnalysisService()

@@ -1,9 +1,9 @@
 """
 Embedding Service
-Generates embeddings for text and images using Grok-1
+Generates embeddings for text and images using Google Gemini
 """
 from typing import List, Optional
-from openai import OpenAI
+import google.generativeai as genai
 from app.core.config import settings
 import base64
 from PIL import Image
@@ -13,16 +13,18 @@ import requests
 
 class EmbeddingService:
     def __init__(self):
-        # Initialize Grok client (OpenAI-compatible API)
-        self.client = OpenAI(
-            api_key=settings.GROK_API_KEY,
-            base_url=settings.GROK_BASE_URL
-        )
-        self.model = "grok-beta"  # Adjust based on actual Grok model name
+        # Initialize Gemini client
+        if settings.GEMINI_API_KEY:
+            genai.configure(api_key=settings.GEMINI_API_KEY)
+            self.model = settings.GEMINI_EMBEDDING_MODEL
+            self.vision_model = settings.GEMINI_VISION_MODEL
+        else:
+            print("[WARN] GEMINI_API_KEY not found in settings. Embeddings will fail.")
+            self.model = None
 
     async def generate_text_embedding(self, text: str) -> List[float]:
         """
-        Generate embedding for text using Grok-1
+        Generate embedding for text using Gemini
         
         Args:
             text: Text to embed
@@ -30,17 +32,19 @@ class EmbeddingService:
         Returns:
             List of floats representing the embedding vector
         """
-        if not text:
+        if not text or not self.model:
             return []
         
         try:
-            # Use OpenAI-compatible embedding endpoint
-            response = self.client.embeddings.create(
+            # Generate embedding using Gemini
+            result = genai.embed_content(
                 model=self.model,
-                input=text
+                content=text,
+                task_type="retrieval_document",
+                title="Echo Feedback"
             )
             
-            return response.data[0].embedding
+            return result['embedding']
         
         except Exception as e:
             print(f"Error generating text embedding: {e}")
@@ -49,7 +53,7 @@ class EmbeddingService:
 
     async def generate_image_caption(self, image_url: str) -> Optional[str]:
         """
-        Generate caption for image using vision model
+        Generate caption for image using Gemini vision model
         
         Args:
             image_url: URL of the image
@@ -57,6 +61,9 @@ class EmbeddingService:
         Returns:
             Caption text or None
         """
+        if not self.model:
+            return None
+            
         try:
             # Download image
             response = requests.get(image_url)
@@ -65,37 +72,15 @@ class EmbeddingService:
             
             image = Image.open(io.BytesIO(response.content))
             
-            # Convert to base64
-            buffered = io.BytesIO()
-            image.save(buffered, format="PNG")
-            img_base64 = base64.b64encode(buffered.getvalue()).decode()
+            # Use Gemini Vision (or 1.5 flash)
+            model = genai.GenerativeModel('gemini-1.5-flash') # Newer model supports images well
             
-            # Use vision model to generate caption
-            # Note: Adjust based on actual Grok vision API
-            vision_response = self.client.chat.completions.create(
-                model="grok-vision-beta",  # Adjust model name
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "text",
-                                "text": "Describe this image in detail, focusing on any UI elements, errors, or features visible."
-                            },
-                            {
-                                "type": "image_url",
-                                "image_url": {
-                                    "url": f"data:image/png;base64,{img_base64}"
-                                }
-                            }
-                        ]
-                    }
-                ],
-                max_tokens=200
-            )
+            response = model.generate_content([
+                "Describe this image in detail, focusing on any UI elements, errors, or features visible.",
+                image
+            ])
             
-            caption = vision_response.choices[0].message.content
-            return caption
+            return response.text
         
         except Exception as e:
             print(f"Error generating image caption: {e}")

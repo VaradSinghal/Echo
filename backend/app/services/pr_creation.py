@@ -35,7 +35,13 @@ class PRCreationService:
         Returns:
             Dictionary with PR URL and number
         """
-        repo_full_name = repo_analysis.get("repo_full_name", "")
+        # Get repository from repo_analysis, cluster, or pr (in that order)
+        repo_full_name = (
+            repo_analysis.get("repo_full_name") or
+            cluster.get("github_repo_full_name") or
+            pr.get("repo_full_name") or
+            ""
+        )
         repo_path = Path(repo_full_name.replace("/", "_"))
         full_repo_path = Path(settings.SANDBOX_BASE_PATH) / repo_path
         

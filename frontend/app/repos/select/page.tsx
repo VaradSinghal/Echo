@@ -24,8 +24,17 @@ export default function SelectRepositories() {
   const [searchQuery, setSearchQuery] = useState('')
   const [userName, setUserName] = useState('')
   const [userAvatar, setUserAvatar] = useState<string | null>(null)
+  const [authError, setAuthError] = useState<string | null>(null)
 
   useEffect(() => {
+    // Check if we have auth error
+    const params = new URLSearchParams(window.location.search)
+    const errorParam = params.get('error')
+    if (errorParam) {
+      setAuthError(errorParam)
+      window.history.replaceState({}, '', '/repos/select')
+    }
+    
     fetchRepositories()
     fetchUserInfo()
   }, [])
@@ -42,12 +51,15 @@ export default function SelectRepositories() {
         setUserName(user.login || user.name || 'user')
         setUserAvatar(user.avatar_url || null)
       } else {
-        // If unauthorized, redirect to home
+        // Only redirect on 401 (unauthorized), not on other errors
         if (response.status === 401) {
           router.push('/')
+        } else {
+          console.error('Failed to fetch user info:', response.status, response.statusText)
         }
       }
     } catch (error) {
+      // Don't redirect on network errors - user might just be offline
       console.error('Error fetching user info:', error)
     }
   }
@@ -60,17 +72,21 @@ export default function SelectRepositories() {
       })
 
       if (!response.ok) {
+        // Only redirect on 401 (unauthorized)
         if (response.status === 401) {
           router.push('/')
           return
         }
-        throw new Error('Failed to fetch repositories')
+        // For other errors, show a message but don't redirect
+        console.error('Failed to fetch repositories:', response.status, response.statusText)
+        throw new Error(`Failed to fetch repositories: ${response.status} ${response.statusText}`)
       }
 
       const data = await response.json()
       setRepositories(data.repositories || [])
     } catch (error) {
       console.error('Error fetching repositories:', error)
+      // Don't redirect on network errors
     } finally {
       setIsLoading(false)
     }
@@ -99,7 +115,10 @@ export default function SelectRepositories() {
 
     setIsConnecting(true)
     try {
-      for (const repoFullName of selectedRepos) {
+      // Convert Set to Array for iteration
+      const reposArray = Array.from(selectedRepos)
+      
+      const connectPromises = reposArray.map(async (repoFullName) => {
         const response = await fetch(`${API_BASE_URL}/repositories`, {
           method: 'POST',
           headers: {
@@ -110,16 +129,26 @@ export default function SelectRepositories() {
         })
 
         if (!response.ok) {
-          throw new Error(`Failed to connect ${repoFullName}`)
+          const errorText = await response.text()
+          throw new Error(`Failed to connect ${repoFullName}: ${response.status} ${errorText}`)
         }
-      }
+        return response.json()
+      })
 
-      router.push('/dashboard')
+      await Promise.all(connectPromises)
+      
+      // Mark that we just connected repositories
+      sessionStorage.setItem('just_connected_repos', 'true')
+      
+      // Small delay to ensure backend has processed the connections
+      await new Promise(resolve => setTimeout(resolve, 500))
+      
+      // Use window.location instead of router.push to ensure a fresh page load
+      window.location.href = '/dashboard'
     } catch (error) {
       console.error('Error connecting repositories:', error)
-      alert('Failed to connect repositories. Please try again.')
-    } finally {
       setIsConnecting(false)
+      alert(`Failed to connect repositories: ${error instanceof Error ? error.message : 'Unknown error'}. Please try again.`)
     }
   }
 
@@ -222,6 +251,21 @@ export default function SelectRepositories() {
 
       <main className="relative z-10 flex-grow flex flex-col items-center justify-start px-6 py-12">
         <div className="w-full max-w-3xl mx-auto space-y-8">
+          {authError && (
+            <div className="p-4 bg-red-900/20 border border-red-800 rounded-lg text-red-300">
+              <p className="font-semibold mb-1">Authentication Error</p>
+              <p className="text-sm">{authError}</p>
+              <button
+                onClick={() => {
+                  setAuthError(null)
+                  router.push('/')
+                }}
+                className="mt-2 text-red-400 hover:text-red-300 underline text-sm"
+              >
+                Try Again
+              </button>
+            </div>
+          )}
           <div className="text-center md:text-left space-y-2">
             <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-white">Select Repositories</h1>
             <p className="text-gray-400 text-lg">Choose which GitHub repositories you want to connect with Echo.</p>

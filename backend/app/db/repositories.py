@@ -120,10 +120,27 @@ class SocialFeedbackRepository(BaseRepository):
         
         return self.create(feedback_data)
     
-    def get_by_reply_id(self, reply_id: str) -> Optional[Dict[str, Any]]:
-        """Get feedback by reply_id (unique)"""
-        results = self.query([('reply_id', '==', reply_id)])
+    def get_by_reply_id(self, platform_or_reply_id: str, reply_id: str = None) -> Optional[Dict[str, Any]]:
+        """Get feedback by reply_id (unique per platform)"""
+        # Support both old (reply_id only) and new (platform, reply_id) signatures
+        if reply_id is None:
+            # Old signature: just reply_id
+            results = self.query([('reply_id', '==', platform_or_reply_id)])
+        else:
+            # New signature: platform, reply_id
+            results = self.query([
+                ('platform', '==', platform_or_reply_id),
+                ('reply_id', '==', reply_id)
+            ])
         return results[0] if results else None
+    
+    def get_by_platform(self, platform: str, limit: int = 100) -> List[Dict[str, Any]]:
+        """Get all feedback for a specific platform"""
+        return self.query(
+            filters=[('platform', '==', platform)],
+            order_by='created_at',
+            limit=limit
+        )
     
     def get_by_cluster_id(self, cluster_id: str) -> List[Dict[str, Any]]:
         """Get all feedback in a cluster"""
@@ -132,6 +149,10 @@ class SocialFeedbackRepository(BaseRepository):
     def get_by_status(self, status: FeedbackStatus) -> List[Dict[str, Any]]:
         """Get feedback by status"""
         return self.query([('status', '==', status.value)])
+    
+    def get_by_repo(self, repo_full_name: str) -> List[Dict[str, Any]]:
+        """Get all feedback for a repository"""
+        return self.query([('repo_full_name', '==', repo_full_name)])
     
     def update_embedding(self, feedback_id: str, embedding: List[float]) -> bool:
         """Update embedding vector (stored in Pinecone, reference stored here)"""
@@ -170,6 +191,10 @@ class FeedbackClusterRepository(BaseRepository):
             ('github_issue_number', '==', issue_number)
         ])
         return results[0] if results else None
+    
+    def get_by_repo(self, repo_full_name: str) -> List[Dict[str, Any]]:
+        """Get all clusters for a repository"""
+        return self.query([('github_repo_full_name', '==', repo_full_name)])
 
 
 class GitHubIssueRepository(BaseRepository):
@@ -197,7 +222,19 @@ class GitHubIssueRepository(BaseRepository):
     
     def get_by_repo(self, repo_full_name: str) -> List[Dict[str, Any]]:
         """Get all issues for a repository"""
-        return self.query([('repo_full_name', '==', repo_full_name)], order_by='created_at')
+        # Get all issues and filter/sort in memory to avoid composite index requirement
+        results = self.query([('repo_full_name', '==', repo_full_name)])
+        # Sort by created_at in memory
+        try:
+            from datetime import datetime
+            results.sort(
+                key=lambda x: x.get('created_at') or datetime.min,
+                reverse=True
+            )
+        except Exception:
+            # If sorting fails, return unsorted
+            pass
+        return results
     
     def get_by_status(self, status: IssueStatus) -> List[Dict[str, Any]]:
         """Get issues by status"""
@@ -239,7 +276,19 @@ class PullRequestRepository(BaseRepository):
     
     def get_by_repo(self, repo_full_name: str) -> List[Dict[str, Any]]:
         """Get all PRs for a repository"""
-        return self.query([('repo_full_name', '==', repo_full_name)], order_by='created_at')
+        # Get all PRs and filter/sort in memory to avoid composite index requirement
+        results = self.query([('repo_full_name', '==', repo_full_name)])
+        # Sort by created_at in memory
+        try:
+            from datetime import datetime
+            results.sort(
+                key=lambda x: x.get('created_at') or datetime.min,
+                reverse=True
+            )
+        except Exception:
+            # If sorting fails, return unsorted
+            pass
+        return results
     
     def get_by_status(self, status: PRStatus) -> List[Dict[str, Any]]:
         """Get PRs by status"""
@@ -266,9 +315,42 @@ class RepositoryAnalysisRepository(BaseRepository):
         return results[0] if results else None
 
 
+class PostRepositoryMappingRepository(BaseRepository):
+    """Repository for Post-to-Repository mappings"""
+    
+    def __init__(self):
+        super().__init__("post_repository_mappings")
+    
+    def create_mapping(self, post_id: str, platform: str, repo_full_name: str) -> str:
+        """Create a mapping between a post and a repository"""
+        mapping_data = {
+            "post_id": post_id,
+            "platform": platform,
+            "repo_full_name": repo_full_name,
+            "created_at": datetime.utcnow(),
+            "active": True
+        }
+        # Use post_id + platform as document ID for uniqueness
+        doc_id = f"{platform}_{post_id}"
+        return self.create(mapping_data, doc_id=doc_id)
+    
+    def get_repo_by_post(self, post_id: str, platform: str) -> Optional[str]:
+        """Get repository full name for a post"""
+        doc_id = f"{platform}_{post_id}"
+        mapping = self.get_by_id(doc_id)
+        if mapping and mapping.get("active", True):
+            return mapping.get("repo_full_name")
+        return None
+    
+    def get_posts_by_repo(self, repo_full_name: str) -> List[Dict[str, Any]]:
+        """Get all posts mapped to a repository"""
+        return self.query([('repo_full_name', '==', repo_full_name), ('active', '==', True)])
+
+
 # Global repository instances
 social_feedback_repo = SocialFeedbackRepository()
 feedback_cluster_repo = FeedbackClusterRepository()
 github_issue_repo = GitHubIssueRepository()
 pull_request_repo = PullRequestRepository()
 repository_analysis_repo = RepositoryAnalysisRepository()
+post_repository_mapping_repo = PostRepositoryMappingRepository()
