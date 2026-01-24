@@ -60,12 +60,16 @@ async def create_pr_and_close_issue(
 
 @router.get("")
 async def list_all_pull_requests(
+    repo_full_name: Optional[str] = None,
     token: str = Depends(get_github_token)
 ):
-    """List all pull requests created by Echo"""
+    """List pull requests created by Echo, optionally filtered by repo"""
     from app.db.repositories import pull_request_repo
     
-    all_prs = pull_request_repo.get_all()
+    if repo_full_name:
+        all_prs = pull_request_repo.get_by_repo(repo_full_name)
+    else:
+        all_prs = pull_request_repo.get_all()
     
     # Sort by created_at descending
     sorted_prs = sorted(

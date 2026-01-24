@@ -128,11 +128,15 @@ async def approve_issue_creation(
 
 @router.get("")
 async def list_all_issues(
+    repo_full_name: Optional[str] = None,
     token: str = Depends(get_github_token)
 ):
-    """List all GitHub issues created by Echo"""
+    """List GitHub issues created by Echo, optionally filtered by repo"""
     from datetime import datetime
-    all_issues = github_issue_repo.get_all()
+    if repo_full_name:
+        all_issues = github_issue_repo.get_by_repo(repo_full_name)
+    else:
+        all_issues = github_issue_repo.get_all()
     
     # Sort by created_at descending
     sorted_issues = sorted(

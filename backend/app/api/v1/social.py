@@ -43,11 +43,14 @@ async def monitor_twitter_post(
 
 @router.get("/feedback")
 async def list_feedback(
+    repo_full_name: Optional[str] = None,
     token: str = Depends(get_github_token)
 ):
-    """List all ingested feedback, sorted by likes"""
-    # Get all feedback and sort by likes
-    all_feedback = social_feedback_repo.get_all()
+    """List ingested feedback, optionally filtered by repository"""
+    if repo_full_name:
+        all_feedback = social_feedback_repo.get_by_repo(repo_full_name)
+    else:
+        all_feedback = social_feedback_repo.get_all()
     
     # Sort by likes (descending) and created_at (descending)
     sorted_feedback = sorted(

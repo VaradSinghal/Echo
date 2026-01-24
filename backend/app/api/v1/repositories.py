@@ -154,29 +154,11 @@ async def get_repository_activity(
     prs = pull_request_repo.get_by_repo(repo_full_name)
     analysis = repository_analysis_repo.get_by_repo(repo_full_name)
     
-    # Get clusters related to this repo's issues
-    cluster_ids = set()
-    for issue in issues:
-        if issue.get("cluster_id"):
-            cluster_ids.add(issue.get("cluster_id"))
+    # Get all feedback directly for this repository
+    feedback_list = social_feedback_repo.get_by_repo(repo_full_name)
     
-    clusters = []
-    for cluster_id in cluster_ids:
-        cluster = feedback_cluster_repo.get_by_id(cluster_id)
-        if cluster:
-            clusters.append(cluster)
-    
-    # Get feedback for these clusters
-    feedback_ids = set()
-    for cluster in clusters:
-        for fid in cluster.get("feedback_ids", []):
-            feedback_ids.add(fid)
-    
-    feedback_list = []
-    for fid in feedback_ids:
-        feedback = social_feedback_repo.get_by_id(fid)
-        if feedback:
-            feedback_list.append(feedback)
+    # Get clusters for this repository
+    clusters = feedback_cluster_repo.get_by_repo(repo_full_name)
     
     # Build activity timeline
     activity = _build_activity_timeline(issues, prs, clusters, feedback_list)
