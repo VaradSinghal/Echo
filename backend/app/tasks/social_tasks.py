@@ -42,8 +42,9 @@ def process_social_post_task(post_id: str, platform: str, repo_full_name: str, g
     try:
         orchestration = OrchestrationService()
         result = run_async(
-            orchestration.process_twitter_post(
+            orchestration.process_social_post(
                 post_id=post_id,
+                platform=platform,
                 repo_full_name=repo_full_name,
                 github_token=github_token
             )

@@ -19,21 +19,23 @@ def get_github_token(github_token: Optional[str] = Cookie(None)) -> str:
 class MonitorPostRequest(BaseModel):
     post_id: str
     repo_full_name: str
+    platform: str = "twitter"
 
 
 @router.post("/monitor")
-async def monitor_twitter_post(
+async def monitor_social_post(
     request: MonitorPostRequest,
     token: str = Depends(get_github_token)
 ):
     """
-    Monitor Twitter post and process comments
-    Creates issue from most liked comment
+    Monitor social media post and process comments
+    Supports twitter, linkedin, and reddit
     """
     orchestration = OrchestrationService()
     
-    result = await orchestration.process_twitter_post(
+    result = await orchestration.process_social_post(
         post_id=request.post_id,
+        platform=request.platform,
         repo_full_name=request.repo_full_name,
         github_token=token
     )

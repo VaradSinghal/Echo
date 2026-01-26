@@ -28,17 +28,19 @@ class OrchestrationService:
         self.github = GitHubIntegrationService()
         self.notification = CommunityNotificationService()
 
-    async def process_twitter_post(
+    async def process_social_post(
         self,
         post_id: str,
+        platform: str,
         repo_full_name: str,
         github_token: str
     ) -> Dict:
         """
-        Main pipeline: Process Twitter post from ingestion to PR creation
+        Main pipeline: Process social post from ingestion to PR creation
         
         Args:
-            post_id: Twitter post ID
+            post_id: Post ID or URL
+            platform: "twitter", "linkedin", or "reddit"
             repo_full_name: Repository to create issues/PRs in
             github_token: GitHub access token
         
@@ -48,13 +50,13 @@ class OrchestrationService:
         # Step 0: Create post-to-repository mapping
         post_repository_mapping_repo.create_mapping(
             post_id=post_id,
-            platform="twitter",
+            platform=platform,
             repo_full_name=repo_full_name
         )
         
-        # Step 1: Ingest Twitter comments/replies with repository association
+        # Step 1: Ingest comments/replies with repository association
         feedback_list = await self.social_ingestion.ingest_post_replies(
-            post_id, "twitter", repo_full_name=repo_full_name
+            post_id, platform, repo_full_name=repo_full_name
         )
         
         if not feedback_list:
@@ -72,7 +74,7 @@ class OrchestrationService:
                         metadata={
                             "feedback_id": feedback["id"],
                             "text": feedback["text"][:500],  # Truncate for metadata
-                            "platform": feedback.get("platform", "twitter")
+                            "platform": feedback.get("platform", platform)
                         }
                     )
                     # Update feedback to mark embedding as stored

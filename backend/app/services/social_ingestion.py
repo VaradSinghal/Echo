@@ -166,9 +166,10 @@ class SocialIngestionService:
             return []
 
     async def _fetch_linkedin_replies(self, post_id: str) -> List[Dict]:
-        """Fetch LinkedIn replies (placeholder - requires LinkedIn API setup)"""
-        # TODO: Implement LinkedIn API integration
-        return []
+        """Fetch LinkedIn replies using LinkedInIngestionService"""
+        from app.services.linkedin_ingestion import linkedin_service
+        # LinkedIn URLs can be complex, so we assume post_id might be a URL or just the ID
+        return await linkedin_service.ingest_post_comments(post_id)
 
     async def save_feedback(
         self,
