@@ -486,8 +486,9 @@ class LinkedInIngestionService:
             "source_url": comment.get("permalink"),
         }
         
-        saved = social_feedback_repo.create(feedback_data)
-        return saved
+        feedback_id = social_feedback_repo.create(feedback_data)
+        feedback_data["id"] = feedback_id
+        return feedback_data
     
     async def ingest_post_comments(
         self,

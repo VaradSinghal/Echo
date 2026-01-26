@@ -11,6 +11,7 @@ from app.services.issue_synthesis import IssueSynthesisService
 from app.services.github_integration import GitHubIntegrationService
 from app.services.community_notification import CommunityNotificationService
 from app.services.pinecone_service import pinecone_service
+from app.services.ai_classifier import ai_classifier
 from app.db.repositories import (
     social_feedback_repo, github_issue_repo, pull_request_repo,
     post_repository_mapping_repo
@@ -47,9 +48,15 @@ class OrchestrationService:
         Returns:
             Dictionary with processing results
         """
+        # Normalize post_id (especially for LinkedIn URLs)
+        clean_post_id = post_id
+        if platform == "linkedin":
+            from app.services.linkedin_ingestion import linkedin_service
+            clean_post_id = linkedin_service.extract_post_id(post_id) or post_id
+
         # Step 0: Create post-to-repository mapping
         post_repository_mapping_repo.create_mapping(
-            post_id=post_id,
+            post_id=clean_post_id,
             platform=platform,
             repo_full_name=repo_full_name
         )
@@ -74,7 +81,8 @@ class OrchestrationService:
                         metadata={
                             "feedback_id": feedback["id"],
                             "text": feedback["text"][:500],  # Truncate for metadata
-                            "platform": feedback.get("platform", platform)
+                            "platform": feedback.get("platform", platform),
+                            "likes": feedback.get("likes", 1) # Default to 1
                         }
                     )
                     # Update feedback to mark embedding as stored

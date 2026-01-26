@@ -17,7 +17,9 @@ import {
   Zap,
   Code,
   FileCode,
-  BarChart3
+  BarChart3,
+  Plus,
+  X
 } from 'lucide-react'
 import AnalyticsView from '../../components/AnalyticsView'
 
@@ -58,6 +60,11 @@ export default function RepositoryDetailPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'overview' | 'analytics' | 'activity' | 'issues' | 'prs'>('overview')
+  const [isMonitorModalOpen, setIsMonitorModalOpen] = useState(false)
+  const [monitoringPlatform, setMonitoringPlatform] = useState('linkedin')
+  const [postUrl, setPostUrl] = useState('')
+  const [isMonitoring, setIsMonitoring] = useState(false)
+  const [monitoringStatus, setMonitoringStatus] = useState<{ type: 'success' | 'error' | 'warning', message: string } | null>(null)
 
   useEffect(() => {
     fetchActivity()
@@ -89,6 +96,55 @@ export default function RepositoryDetailPage() {
       setError(err instanceof Error ? err.message : 'An error occurred')
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  const handleMonitorPost = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!postUrl) return
+
+    try {
+      setIsMonitoring(true)
+      setMonitoringStatus(null)
+
+      const response = await fetch(`${API_BASE_URL}/social/monitor`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          post_id: postUrl,
+          repo_full_name: repoFullName,
+          platform: monitoringPlatform
+        }),
+        credentials: 'include'
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.detail || 'Failed to start monitoring')
+      }
+
+      setMonitoringStatus({
+        type: data.status === 'warning' ? 'warning' : 'success',
+        message: data.message || `Successfully started monitoring ${monitoringPlatform} post!`
+      })
+
+      if (data.status !== 'warning') {
+        setPostUrl('')
+        setTimeout(() => setIsMonitorModalOpen(false), 3000)
+      }
+
+      // Refresh activity to show new feedback/events
+      fetchActivity()
+    } catch (err) {
+      setMonitoringStatus({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'An error occurred'
+      })
+    } finally {
+      setIsMonitoring(false)
     }
   }
 
@@ -139,15 +195,24 @@ export default function RepositoryDetailPage() {
                 <h1 className="text-xl font-bold">{activity.repo_full_name}</h1>
               </div>
             </div>
-            <a
-              href={`https://github.com/${activity.repo_full_name}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2 px-4 py-2 bg-white/10 hover:bg-white/20 rounded-lg transition-colors"
-            >
-              <span>View on GitHub</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setIsMonitorModalOpen(true)}
+                className="flex items-center gap-2 px-4 py-2 bg-white text-black hover:bg-white/90 rounded-lg transition-colors font-semibold"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Monitor New Post</span>
+              </button>
+              <a
+                href={`https://github.com/${activity.repo_full_name}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 px-4 py-2 bg-white/10 hover:bg-white/20 rounded-lg transition-colors"
+              >
+                <span>View on GitHub</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            </div>
           </div>
         </div>
       </header>
@@ -234,6 +299,103 @@ export default function RepositoryDetailPage() {
           {activeTab === 'prs' && <PRsTab prs={activity.pull_requests} />}
         </div>
       </div>
+
+      {/* Monitor Modal */}
+      {isMonitorModalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="bg-[#111] border border-white/10 rounded-xl w-full max-w-lg overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-200">
+            <div className="flex items-center justify-between p-6 border-b border-white/10">
+              <h2 className="text-xl font-bold flex items-center gap-2">
+                <Activity className="w-5 h-5 text-blue-400" />
+                Monitor New Post
+              </h2>
+              <button
+                onClick={() => setIsMonitorModalOpen(false)}
+                className="p-2 hover:bg-white/5 rounded-lg transition-colors"
+                disabled={isMonitoring}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleMonitorPost} className="p-6 space-y-6">
+              <div>
+                <label className="block text-sm font-medium text-white/60 mb-2">
+                  Select Platform
+                </label>
+                <div className="grid grid-cols-3 gap-3">
+                  {['linkedin', 'twitter', 'reddit'].map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setMonitoringPlatform(p)}
+                      className={`py-3 px-4 rounded-lg border text-sm font-medium transition-all ${monitoringPlatform === p
+                          ? 'bg-blue-500/20 border-blue-500 text-blue-400'
+                          : 'bg-white/5 border-white/10 text-white/60 hover:border-white/20'
+                        }`}
+                    >
+                      {p.charAt(0).toUpperCase() + p.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-white/60 mb-2">
+                  Post URL
+                </label>
+                <input
+                  type="url"
+                  placeholder={`Paste ${monitoringPlatform} post link here...`}
+                  value={postUrl}
+                  onChange={(e) => setPostUrl(e.target.value)}
+                  className="w-full bg-white/5 border border-white/10 rounded-lg py-3 px-4 focus:outline-none focus:border-blue-500 transition-colors"
+                  required
+                />
+                <p className="mt-2 text-xs text-white/40">
+                  {monitoringPlatform === 'linkedin'
+                    ? "Enter the full LinkedIn activity URL."
+                    : `Enter the direct link to the ${monitoringPlatform} thread.`}
+                </p>
+              </div>
+
+              {monitoringStatus && (
+                <div className={`p-4 rounded-lg text-sm ${monitoringStatus.type === 'success' ? 'bg-green-500/10 text-green-400 border border-green-500/20' :
+                    monitoringStatus.type === 'warning' ? 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20' :
+                      'bg-red-500/10 text-red-400 border border-red-500/20'
+                  }`}>
+                  {monitoringStatus.message}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-3 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setIsMonitorModalOpen(false)}
+                  className="px-6 py-2.5 rounded-lg border border-white/10 hover:bg-white/5 transition-colors"
+                  disabled={isMonitoring}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isMonitoring || !postUrl}
+                  className="px-6 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-blue-600/50 disabled:cursor-not-allowed transition-colors font-semibold flex items-center gap-2"
+                >
+                  {isMonitoring ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                      Processing...
+                    </>
+                  ) : (
+                    'Start Monitoring'
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -276,8 +438,8 @@ function TabButton({ active, onClick, icon, label }: {
     <button
       onClick={onClick}
       className={`flex items-center gap-2 px-4 py-2 border-b-2 transition-colors ${active
-          ? 'border-white text-white'
-          : 'border-transparent text-white/60 hover:text-white/80'
+        ? 'border-white text-white'
+        : 'border-transparent text-white/60 hover:text-white/80'
         }`}
     >
       {icon}
