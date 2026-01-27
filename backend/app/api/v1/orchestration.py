@@ -88,3 +88,27 @@ async def generate_pr(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
+class ProcessTopFeedbackRequest(BaseModel):
+    repo_full_name: str
+    github_token: str
+    min_likes: int = 1
+    max_feedback: int = 1
+
+
+@router.post("/process-top-feedback")
+async def process_top_feedback(
+    request: ProcessTopFeedbackRequest
+):
+    """Process top liked feedback into a PR"""
+    try:
+        result = await orchestration_service.process_top_feedback_to_pr(
+            repo_full_name=request.repo_full_name,
+            github_token=request.github_token,
+            min_likes=request.min_likes,
+            max_feedback=request.max_feedback
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+

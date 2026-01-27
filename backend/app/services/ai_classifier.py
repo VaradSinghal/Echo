@@ -5,8 +5,8 @@ import json
 
 class AIClassifierService:
     def __init__(self):
-        if settings.GEMINI_API_KEY:
-            genai.configure(api_key=settings.GEMINI_API_KEY)
+        if settings.ACTIVE_GEMINI_KEY:
+            genai.configure(api_key=settings.ACTIVE_GEMINI_KEY)
             self.model = genai.GenerativeModel(settings.SYNTHESIS_MODEL)
         else:
             print("[WARN] GEMINI_API_KEY not found. AI classification will be disabled.")
@@ -44,7 +44,13 @@ class AIClassifierService:
         
         while retry_count < max_retries:
             try:
-                response = await self.model.generate_content_async(prompt)
+                response = await self.model.generate_content_async(
+                    prompt,
+                    generation_config=genai.types.GenerationConfig(
+                        temperature=0.1,
+                        max_output_tokens=1000,
+                    )
+                )
                 # Find JSON in response
                 text = response.text
                 start = text.find('{')
@@ -72,6 +78,7 @@ class AIClassifierService:
         
         print("✗ Max retries reached for AI classification. Returning all comments.")
         return comments
+
 
 # Singleton instance
 ai_classifier = AIClassifierService()

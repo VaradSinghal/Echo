@@ -9,6 +9,7 @@ from typing import Dict, List, Optional
 from pathlib import Path
 from git import Repo
 from app.db.repositories import repository_analysis_repo
+from app.models.repository_analysis import RepositoryAnalysis
 from app.core.config import settings
 import httpx
 
@@ -48,7 +49,8 @@ class RepositoryAnalysisService:
         
         try:
             # Detect stack
-            analysis_dict = await self._detect_stack(repo_path, repo_full_name, repo_url)
+            analysis_obj = await self._detect_stack(repo_path, repo_full_name, repo_url)
+            analysis_dict = vars(analysis_obj)
             analysis_dict["repo_full_name"] = repo_full_name
             analysis_dict["repo_url"] = repo_url
             

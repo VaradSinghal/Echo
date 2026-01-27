@@ -69,9 +69,19 @@ class Settings(BaseSettings):
 
     # Gemini AI
     GEMINI_API_KEY: str = ""
+    GEMINI_API_KEY_2: str = "" # Fresh key
+    
+    @property
+    def ACTIVE_GEMINI_KEY(self) -> str:
+        return self.GEMINI_API_KEY_2 or self.GEMINI_API_KEY
+
     GEMINI_EMBEDDING_MODEL: str = "models/text-embedding-004"
     GEMINI_VISION_MODEL: str = "gemini-1.5-flash"
-    SYNTHESIS_MODEL: str = "models/gemini-2.0-flash" # Unified model choice for reasoning
+    SYNTHESIS_MODEL: str = "models/gemini-2.5-flash" # Updated model choice
+
+    # OpenAI AI
+    OPENAI_API_KEY: str = ""
+    OPENAI_MODEL: str = "gpt-4o" # Default to 4o for coding tasks
 
     
     # Sandbox

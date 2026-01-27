@@ -193,7 +193,7 @@ async def monitor_linkedin_post(
     if not post_id:
         raise HTTPException(status_code=400, detail="Invalid LinkedIn URL")
     
-    saved_feedback = linkedin_service.ingest_post_comments(
+    saved_feedback = await linkedin_service.ingest_post_comments(
         post_url=request.post_url,
         repo_full_name=request.repo_full_name,
         limit=request.limit,

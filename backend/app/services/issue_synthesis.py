@@ -12,8 +12,8 @@ import json
 
 class IssueSynthesisService:
     def __init__(self):
-        if settings.GEMINI_API_KEY:
-            genai.configure(api_key=settings.GEMINI_API_KEY)
+        if settings.ACTIVE_GEMINI_KEY:
+            genai.configure(api_key=settings.ACTIVE_GEMINI_KEY)
             self.model_name = settings.SYNTHESIS_MODEL
         else:
             self.model_name = None
@@ -53,7 +53,7 @@ class IssueSynthesisService:
                 prompt,
                 generation_config=genai.types.GenerationConfig(
                     temperature=0.7,
-                    max_output_tokens=1000,
+                    max_output_tokens=4000,
                 )
             )
             
@@ -116,7 +116,6 @@ Focus on:
 3. Representative user quotes
 4. Probable code locations (if inferable)
 """
-        
         return prompt
 
     def _parse_issue_response(self, response_text: str) -> Dict:

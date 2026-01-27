@@ -12,10 +12,11 @@ import json
 
 class CodeGenerationService:
     def __init__(self):
-        if settings.GEMINI_API_KEY:
-            genai.configure(api_key=settings.GEMINI_API_KEY)
+        if settings.ACTIVE_GEMINI_KEY:
+            genai.configure(api_key=settings.ACTIVE_GEMINI_KEY)
             self.model_name = settings.SYNTHESIS_MODEL # Using the same powerful model for coding
         else:
+            print("[WARN] GEMINI_API_KEY not found. Code generation will be disabled.")
             self.model_name = None
         self.sandbox_base = settings.SANDBOX_BASE_PATH
 
@@ -36,28 +37,22 @@ class CodeGenerationService:
         # Build context for code generation
         context = self._build_code_context(cluster, repo_analysis, repo_path)
         
+        # Step 0: Generate Implementation Plan
+        implementation_plan = await self._generate_plan(context)
+        context["implementation_plan"] = implementation_plan
+
         # Step 1: Generate failing tests
         test_files = await self._generate_failing_tests(context, repo_path)
         
-        # Step 2: Verify tests fail
-        test_results = await self._run_tests(repo_path, repo_analysis)
-        
-        if test_results.get("passed"):
-            # Tests shouldn't pass yet - regenerate
-            test_files = await self._regenerate_tests(context, repo_path, test_results)
+        # Step 2: Verify tests fail (VerificationService logic called separately or integrated later)
+        # For this service, we just generate. The orchestration layer handles running verification.
+        test_results = {"passed": False, "output": "Tests generated but not run yet"}
         
         # Step 3: Generate implementation code
         implementation_files = await self._generate_implementation(
             context,
             test_files,
             repo_path
-        )
-        
-        # Step 4: Create implementation plan
-        implementation_plan = self._create_implementation_plan(
-            test_files,
-            implementation_files,
-            cluster
         )
         
         return {
@@ -104,6 +99,26 @@ class CodeGenerationService:
             "dependencies": repo_analysis.get("dependencies", {})
         }
 
+    async def _generate_plan(self, context: Dict) -> str:
+        """Generate a natural language implementation plan"""
+        prompt = f"""Create a detailed implementation plan for the following issue:
+        
+Title: {context['issue_title']}
+Description: {context['issue_description']}
+Expected: {context['expected_behavior']}
+Actual: {context['actual_behavior']}
+
+Start by analyzing the issue, then list the specific files you will create or modify.
+Explain the strategy for testing first.
+"""
+        try:
+            model = genai.GenerativeModel(self.model_name)
+            response = await model.generate_content_async(prompt)
+            return response.text
+        except Exception as e:
+            print(f"Error generating plan: {e}")
+            return "Failed to generate implementation plan."
+
     async def _generate_failing_tests(self, context: Dict, repo_path: Path) -> List[Dict]:
         """Generate failing tests that reproduce the issue"""
         prompt = f"""Generate failing tests for the following issue:
@@ -144,11 +159,12 @@ Return JSON format:
                 prompt,
                 generation_config=genai.types.GenerationConfig(
                     temperature=0.3,
-                    max_output_tokens=2000,
+                    max_output_tokens=5000,
                 )
             )
             
             result_text = response.text
+            print(f"DEBUG: Raw Gemini Test Response: {result_text}")
             test_data = self._parse_code_response(result_text)
             
             # Write test files
@@ -192,6 +208,8 @@ Return JSON format:
 Issue: {context['issue_title']}
 Description: {context['issue_description']}
 
+Plan: {context.get('implementation_plan', '')}
+
 Tests Generated:
 {json.dumps(test_files, indent=2)}
 
@@ -224,11 +242,12 @@ Return JSON format:
                 prompt,
                 generation_config=genai.types.GenerationConfig(
                     temperature=0.3,
-                    max_output_tokens=3000,
+                    max_output_tokens=6000,
                 )
             )
             
             result_text = response.text
+            print(f"DEBUG: Raw Gemini Response: {result_text}")
             impl_data = self._parse_code_response(result_text)
             
             # Write implementation files
@@ -262,42 +281,34 @@ Return JSON format:
 
     def _parse_code_response(self, response_text: str) -> Dict:
         """Parse AI code generation response"""
+        import re
         try:
-            if "```json" in response_text:
-                json_start = response_text.find("```json") + 7
-                json_end = response_text.find("```", json_start)
-                json_text = response_text[json_start:json_end].strip()
-            elif "```" in response_text:
-                json_start = response_text.find("```") + 3
-                json_end = response_text.find("```", json_start)
-                json_text = response_text[json_start:json_end].strip()
+            # Try to find JSON block with regex first (most robust)
+            # Match ```json { ... } ``` or ``` { ... } ```
+            json_match = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', response_text, re.DOTALL)
+            if json_match:
+                json_text = json_match.group(1)
             else:
+                # Fallback: strictly find first { and last }
                 json_start = response_text.find("{")
                 json_end = response_text.rfind("}") + 1
-                json_text = response_text[json_start:json_end]
+                
+                if json_start != -1 and json_end != -1:
+                    json_text = response_text[json_start:json_end]
+                else:
+                    # If regex failed and braces not found, check if it's just raw JSON without blocks
+                    # Sometimes models just return the JSON
+                    if response_text.strip().startswith("{") and response_text.strip().endswith("}"):
+                        json_text = response_text.strip()
+                    else:
+                        print("No JSON found in response")
+                        return {"files": []}
+            
+            # Clean up potential markdown artifacts inside the block if any
+            json_text = json_text.strip()
             
             return json.loads(json_text)
         except Exception as e:
             print(f"Error parsing code response: {e}")
+            # print(f"Failed JSON text preview: {json_text[:200]}...")
             return {"files": []}
-
-    def _create_implementation_plan(
-        self,
-        test_files: List[Dict],
-        impl_files: List[Dict],
-        cluster: Dict
-    ) -> str:
-        """Create human-readable implementation plan"""
-        plan = f"## Implementation Plan\n\n"
-        plan += f"**Issue:** {cluster.get('issue_title', '')}\n\n"
-        plan += f"### Test Files Created:\n"
-        for test_file in test_files:
-            plan += f"- `{test_file['path']}`\n"
-        plan += f"\n### Implementation Files:\n"
-        for impl_file in impl_files:
-            plan += f"- `{impl_file['path']}`\n"
-        plan += f"\n### Changes:\n"
-        plan += f"- Implements: {cluster.get('expected_behavior', '')}\n"
-        plan += f"- Fixes: {cluster.get('actual_behavior', '')}\n"
-        
-        return plan

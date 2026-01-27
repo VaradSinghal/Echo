@@ -159,6 +159,30 @@ class SocialFeedbackRepository(BaseRepository):
         # Note: Actual vector is stored in Pinecone, we just store a flag
         return self.update(feedback_id, {'has_embedding': True, 'embedding_stored_at': datetime.utcnow()})
 
+    def get_top_liked(
+        self,
+        repo_full_name: Optional[str] = None,
+        min_likes: int = 1,
+        limit: int = 1
+    ) -> List[Dict[str, Any]]:
+        """Get top liked feedback, optionally scoped to a repo"""
+        if repo_full_name:
+            feedback_list = self.get_by_repo(repo_full_name)
+        else:
+            feedback_list = self.get_all()
+
+        if min_likes is not None:
+            feedback_list = [
+                feedback for feedback in feedback_list
+                if (feedback.get("likes") or 0) >= min_likes
+            ]
+
+        feedback_list.sort(key=lambda x: x.get("likes", 0), reverse=True)
+
+        if limit:
+            return feedback_list[:limit]
+        return feedback_list
+
 
 class FeedbackClusterRepository(BaseRepository):
     """Repository for FeedbackCluster documents"""

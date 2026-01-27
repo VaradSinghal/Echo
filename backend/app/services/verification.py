@@ -16,7 +16,14 @@ import json
 
 class VerificationService:
     def __init__(self):
-        self.docker_client = docker.from_env()
+        try:
+            self.docker_client = docker.from_env()
+            self.docker_available = True
+        except Exception as e:
+            print(f"⚠️ Docker not available: {e}. Verification will be skipped.")
+            self.docker_client = None
+            self.docker_available = False
+            
         self.max_retries = settings.SANDBOX_MAX_RETRIES
         self.timeout = settings.SANDBOX_TIMEOUT_SECONDS
 
@@ -28,14 +35,6 @@ class VerificationService:
     ) -> Dict:
         """
         Run full verification: tests, build, lint
-        
-        Args:
-            repo_path: Path to repository
-            repo_analysis: RepositoryAnalysis object
-            pr: PullRequest object
-        
-        Returns:
-            Verification result dictionary
         """
         results = {
             "tests_passed": False,
@@ -48,6 +47,11 @@ class VerificationService:
             "build_output": "",
             "lint_output": ""
         }
+        
+        if not self.docker_available:
+            results["error_message"] = "Verification skipped: Docker not available"
+            # Return "False" for passed but don't crash
+            return results
         
         retry_count = 0
         
@@ -222,6 +226,12 @@ class VerificationService:
         repo_analysis: RepositoryAnalysis
     ) -> Dict:
         """Run command in Docker container"""
+        if not self.docker_available or not self.docker_client:
+             return {
+                "exit_code": 1,
+                "output": "Docker not available. Verification skipped."
+            }
+
         try:
             # Check if Docker is available
             self.docker_client.ping()
@@ -237,7 +247,13 @@ class VerificationService:
         # Create Dockerfile
         dockerfile_content = self._create_dockerfile(repo_analysis, base_image)
         dockerfile_path = repo_path / "Dockerfile.echo"
-        dockerfile_path.write_text(dockerfile_content)
+        try:
+            dockerfile_path.write_text(dockerfile_content)
+        except Exception as e:
+             return {
+                "exit_code": 1,
+                "output": f"Failed to write Dockerfile: {e}"
+            }
         
         # Build image
         image_tag = f"echo-{repo_analysis.repo_full_name.replace('/', '-').replace(':', '-')}"
